@@ -3,82 +3,462 @@
 [ext_resource type="Script" uid="uid://byguq2ylciuc5" path="res://terrain/terrain_layer_stack.gd" id="1_stack_script"]
 [ext_resource type="Script" uid="uid://bx0g1thivigou" path="res://terrain/terrain_stratum.gd" id="2_stratum_script"]
 [ext_resource type="Material" uid="uid://cku6y4wmp4rfa" path="res://terrain/materials/red_rock.tres" id="5_red_rock_material"]
-[ext_resource type="Material" uid="uid://da42amppmsb1t" path="res://terrain/materials/terracotta.tres" id="6_terracotta_material"]
-[ext_resource type="Material" uid="uid://fb7p0s14idk0" path="res://terrain/materials/sandstone_red.tres" id="7_red_sandstone_material"]
-[ext_resource type="Material" uid="uid://8fy6owooh5ss" path="res://terrain/materials/sandstone.tres" id="8_sandstone_material"]
-[ext_resource type="Material" uid="uid://cd7kousp4vutu" path="res://terrain/materials/light_sandstone.tres" id="9_light_sandstone_material"]
-[ext_resource type="Material" uid="uid://pifjg1sw2g7x" path="res://terrain/materials/limestone_cap.tres" id="10_limestone_material"]
+[ext_resource type="Material" uid="uid://q4w8xr21tvn7" path="res://terrain/materials/gem_red.tres" id="10_gem_red"]
+[ext_resource type="Material" uid="uid://h3k9wt52cxp6" path="res://terrain/materials/gem_orange.tres" id="11_gem_orange"]
+[ext_resource type="Material" uid="uid://s8y3zb64wqc2" path="res://terrain/materials/gem_yellow.tres" id="12_gem_yellow"]
+[ext_resource type="Material" uid="uid://k9p4bn63fsw8" path="res://terrain/materials/gem_emerald.tres" id="13_gem_emerald"]
+[ext_resource type="Material" uid="uid://m2r7cv90hxy4" path="res://terrain/materials/gem_cyan.tres" id="14_gem_cyan"]
+[ext_resource type="Material" uid="uid://t2v6kd93yrf5" path="res://terrain/materials/gem_blue.tres" id="15_gem_blue"]
+[ext_resource type="Material" uid="uid://n6t1dw35jza9" path="res://terrain/materials/gem_violet.tres" id="16_gem_violet"]
 
-[sub_resource type="Resource" id="Stratum_RedRock0"]
+[sub_resource type="Resource" id="RedRock0"]
 script = ExtResource("2_stratum_script")
 label = "Красная порода"
 material = ExtResource("5_red_rock_material")
 thickness_m = 650.0
-transition_width_m = 100.0
-texture_uv_scale = 0.001
+transition_width_m = 6.0
+texture_uv_scale = 0.0
 height_normal_strength = 3.0
 
-[sub_resource type="Resource" id="Stratum_Sandstone0"]
+[sub_resource type="Resource" id="Stratum_I_Red"]
 script = ExtResource("2_stratum_script")
-label = "Песчаник"
-material = ExtResource("8_sandstone_material")
-thickness_m = 70.0
-transition_width_m = 1.0
+label = "Прослойка I · красный"
+material = ExtResource("10_gem_red")
+thickness_m = 15
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
 
-[sub_resource type="Resource" id="Stratum_RedRock1"]
+[sub_resource type="Resource" id="Stratum_I_Orange"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка I · оранжевый"
+material = ExtResource("11_gem_orange")
+thickness_m = 7.5
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_I_Yellow"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка I · жёлтый"
+material = ExtResource("12_gem_yellow")
+thickness_m = 5
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_I_Green"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка I · зелёный"
+material = ExtResource("13_gem_emerald")
+thickness_m = 15
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_I_Cyan"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка I · голубой"
+material = ExtResource("14_gem_cyan")
+thickness_m = 7.5
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_I_Blue"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка I · синий"
+material = ExtResource("15_gem_blue")
+thickness_m = 5
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_I_Violet"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка I · фиолетовый"
+material = ExtResource("16_gem_violet")
+thickness_m = 15
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="RedRock1"]
 script = ExtResource("2_stratum_script")
 label = "Красная порода"
 material = ExtResource("5_red_rock_material")
 thickness_m = 2000.0
-transition_width_m = 100.0
-texture_uv_scale = 0.001
+transition_width_m = 6.0
+texture_uv_scale = 0.0
 height_normal_strength = 3.0
 
-[sub_resource type="Resource" id="Stratum_Terracotta"]
+[sub_resource type="Resource" id="Stratum_II_Red"]
 script = ExtResource("2_stratum_script")
-label = "Терракота"
-material = ExtResource("6_terracotta_material")
-thickness_m = 50.0
-transition_width_m = 1.0
+label = "Прослойка II · красный"
+material = ExtResource("10_gem_red")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
 
-[sub_resource type="Resource" id="Stratum_RedSandstone"]
+[sub_resource type="Resource" id="Stratum_II_Orange"]
 script = ExtResource("2_stratum_script")
-label = "Красный песчаник"
-material = ExtResource("7_red_sandstone_material")
-thickness_m = 50.0
-transition_width_m = 1.0
+label = "Прослойка II · оранжевый"
+material = ExtResource("11_gem_orange")
+thickness_m = 5.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
 
-[sub_resource type="Resource" id="Stratum_Sandstone"]
+[sub_resource type="Resource" id="Stratum_II_Yellow"]
 script = ExtResource("2_stratum_script")
-label = "Песчаник"
-material = ExtResource("8_sandstone_material")
-thickness_m = 100.0
-transition_width_m = 1.0
+label = "Прослойка II · жёлтый"
+material = ExtResource("12_gem_yellow")
+thickness_m = 3.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
 
-[sub_resource type="Resource" id="Stratum_LightSandstone"]
+[sub_resource type="Resource" id="Stratum_II_Green"]
 script = ExtResource("2_stratum_script")
-label = "Светлый песчаник"
-material = ExtResource("9_light_sandstone_material")
-thickness_m = 50.0
-transition_width_m = 2.0
+label = "Прослойка II · зелёный"
+material = ExtResource("13_gem_emerald")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
 
-[sub_resource type="Resource" id="Stratum_RedRock2"]
+[sub_resource type="Resource" id="Stratum_II_Cyan"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка II · голубой"
+material = ExtResource("14_gem_cyan")
+thickness_m = 5.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_II_Blue"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка II · синий"
+material = ExtResource("15_gem_blue")
+thickness_m = 3.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_II_Violet"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка II · фиолетовый"
+material = ExtResource("16_gem_violet")
+thickness_m = 10.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Red"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · красный"
+material = ExtResource("10_gem_red")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Orange"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · оранжевый"
+material = ExtResource("11_gem_orange")
+thickness_m = 5.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Yellow"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · жёлтый"
+material = ExtResource("12_gem_yellow")
+thickness_m = 3.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Green"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · зелёный"
+material = ExtResource("13_gem_emerald")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Cyan"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · голубой"
+material = ExtResource("14_gem_cyan")
+thickness_m = 5.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Blue"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · синий"
+material = ExtResource("15_gem_blue")
+thickness_m = 3.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_III_Violet"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка III · фиолетовый"
+material = ExtResource("16_gem_violet")
+thickness_m = 10.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Red"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · красный"
+material = ExtResource("10_gem_red")
+thickness_m = 21.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Orange"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · оранжевый"
+material = ExtResource("11_gem_orange")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Yellow"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · жёлтый"
+material = ExtResource("12_gem_yellow")
+thickness_m = 7.1
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Green"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · зелёный"
+material = ExtResource("13_gem_emerald")
+thickness_m = 21.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Cyan"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · голубой"
+material = ExtResource("14_gem_cyan")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Blue"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · синий"
+material = ExtResource("15_gem_blue")
+thickness_m = 7.1
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_IV_Violet"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка IV · фиолетовый"
+material = ExtResource("16_gem_violet")
+thickness_m = 21.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Red"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · красный"
+material = ExtResource("10_gem_red")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Orange"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · оранжевый"
+material = ExtResource("11_gem_orange")
+thickness_m = 5.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Yellow"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · жёлтый"
+material = ExtResource("12_gem_yellow")
+thickness_m = 3.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Green"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · зелёный"
+material = ExtResource("13_gem_emerald")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Cyan"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · голубой"
+material = ExtResource("14_gem_cyan")
+thickness_m = 5.4
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Blue"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · синий"
+material = ExtResource("15_gem_blue")
+thickness_m = 3.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_V_Violet"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка V · фиолетовый"
+material = ExtResource("16_gem_violet")
+thickness_m = 10.6
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="RedRock2"]
 script = ExtResource("2_stratum_script")
 label = "Красная порода"
 material = ExtResource("5_red_rock_material")
 thickness_m = 1000.0
-transition_width_m = 100.0
-texture_uv_scale = 0.001
+transition_width_m = 6.0
+texture_uv_scale = 0.0
 height_normal_strength = 3.0
 
-[sub_resource type="Resource" id="Stratum_Limestone"]
+[sub_resource type="Resource" id="Stratum_VI_Red"]
 script = ExtResource("2_stratum_script")
-label = "Известняковая шапка"
-material = ExtResource("10_limestone_material")
-thickness_m = 150.0
-transition_width_m = 2.0
+label = "Прослойка VI · красный"
+material = ExtResource("10_gem_red")
+thickness_m = 32.1
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_VI_Orange"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка VI · оранжевый"
+material = ExtResource("11_gem_orange")
+thickness_m = 16.1
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_VI_Yellow"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка VI · жёлтый"
+material = ExtResource("12_gem_yellow")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_VI_Green"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка VI · зелёный"
+material = ExtResource("13_gem_emerald")
+thickness_m = 32.1
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_VI_Cyan"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка VI · голубой"
+material = ExtResource("14_gem_cyan")
+thickness_m = 16.1
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_VI_Blue"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка VI · синий"
+material = ExtResource("15_gem_blue")
+thickness_m = 10.7
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
+
+[sub_resource type="Resource" id="Stratum_VI_Violet"]
+script = ExtResource("2_stratum_script")
+label = "Прослойка VI · фиолетовый"
+material = ExtResource("16_gem_violet")
+thickness_m = 32.2
+transition_width_m = 0.25
+texture_uv_scale = 0.003
+height_normal_strength = 3.0
+iridescence = 0.35
 
 [resource]
 script = ExtResource("1_stack_script")
-strata = Array[ExtResource("2_stratum_script")]([SubResource("Stratum_RedRock0"), SubResource("Stratum_Sandstone0"), SubResource("Stratum_RedRock1"), SubResource("Stratum_Terracotta"), SubResource("Stratum_RedSandstone"), SubResource("Stratum_Sandstone"), SubResource("Stratum_LightSandstone"), SubResource("Stratum_RedRock2"), SubResource("Stratum_Limestone"), SubResource("Stratum_RedRock2")])
+strata = Array[ExtResource("2_stratum_script")]([SubResource("RedRock0"), SubResource("Stratum_I_Red"), SubResource("Stratum_I_Orange"), SubResource("Stratum_I_Yellow"), SubResource("Stratum_I_Green"), SubResource("Stratum_I_Cyan"), SubResource("Stratum_I_Blue"), SubResource("Stratum_I_Violet"), SubResource("RedRock1"), SubResource("Stratum_II_Red"), SubResource("Stratum_II_Orange"), SubResource("Stratum_II_Yellow"), SubResource("Stratum_II_Green"), SubResource("Stratum_II_Cyan"), SubResource("Stratum_II_Blue"), SubResource("Stratum_II_Violet"), SubResource("Stratum_III_Red"), SubResource("Stratum_III_Orange"), SubResource("Stratum_III_Yellow"), SubResource("Stratum_III_Green"), SubResource("Stratum_III_Cyan"), SubResource("Stratum_III_Blue"), SubResource("Stratum_III_Violet"), SubResource("Stratum_IV_Red"), SubResource("Stratum_IV_Orange"), SubResource("Stratum_IV_Yellow"), SubResource("Stratum_IV_Green"), SubResource("Stratum_IV_Cyan"), SubResource("Stratum_IV_Blue"), SubResource("Stratum_IV_Violet"), SubResource("Stratum_V_Red"), SubResource("Stratum_V_Orange"), SubResource("Stratum_V_Yellow"), SubResource("Stratum_V_Green"), SubResource("Stratum_V_Cyan"), SubResource("Stratum_V_Blue"), SubResource("Stratum_V_Violet"), SubResource("RedRock2"), SubResource("Stratum_VI_Red"), SubResource("Stratum_VI_Orange"), SubResource("Stratum_VI_Yellow"), SubResource("Stratum_VI_Green"), SubResource("Stratum_VI_Cyan"), SubResource("Stratum_VI_Blue"), SubResource("Stratum_VI_Violet"), SubResource("RedRock2")])
 slope_tint = Color(0.66, 0.5, 0.36, 1)

@@ -20,7 +20,7 @@ static func create_material(stack: TerrainLayerStack) -> ShaderMaterial:
 
 	var albedo_sources: Array[Texture2D] = []
 	var height_sources: Array[Texture2D] = []
-	var params_image := Image.create_empty(4, count, false, Image.FORMAT_RGBAF)
+	var params_image := Image.create_empty(5, count, false, Image.FORMAT_RGBAF)
 
 	var albedo_size := Vector2i.ZERO
 	var height_size := Vector2i.ZERO
@@ -46,8 +46,17 @@ static func create_material(stack: TerrainLayerStack) -> ShaderMaterial:
 
 		var tint := material.albedo_color if material != null else Color.WHITE
 		var uv_scale := stratum.texture_uv_scale if stratum != null else 0.05
+		# 0 = defer tiling to the material: one knob per material, however many
+		# strata reference it (red rock is four separate strata).
+		if uv_scale <= 0.0:
+			uv_scale = material.uv1_scale.x if albedo != null else 0.05
 		var roughness := material.roughness if material != null else 0.95
 		var metallic := material.metallic if material != null else 0.0
+		var specular := clampf(material.metallic_specular if material != null else 0.5, 0.0, 1.0)
+		var iridescence := clampf(stratum.iridescence if stratum != null else 0.0, 0.0, 1.0)
+		# Untextured layers are flat gem/vein materials: keep their color on flat ground
+		# instead of washing it out with the desert slope tint.
+		var slope_factor := 1.0 if albedo != null else 0.15
 		var thickness := maxf(stratum.thickness_m, 0.01) if stratum != null else 700.0
 		var transition := maxf(stratum.transition_width_m, 0.0) if stratum != null else 90.0
 		var depth := stratum.height_depth_m if height_on else 0.0
@@ -57,7 +66,8 @@ static func create_material(stack: TerrainLayerStack) -> ShaderMaterial:
 		params_image.set_pixel(0, i, tint)
 		params_image.set_pixel(1, i, Color(uv_scale, roughness, metallic, thickness))
 		params_image.set_pixel(2, i, Color(transition, depth, normal_strength, float(steps)))
-		params_image.set_pixel(3, i, Color(1.0 if albedo != null else 0.0, 1.0 if height_on else 0.0, 0.0, 0.0))
+		params_image.set_pixel(3, i, Color(1.0 if albedo != null else 0.0, 1.0 if height_on else 0.0, iridescence, specular))
+		params_image.set_pixel(4, i, Color(slope_factor, 0.0, 0.0, 0.0))
 
 	albedo_size = _normalized_size(albedo_size)
 	height_size = _normalized_size(height_size)
@@ -65,8 +75,8 @@ static func create_material(stack: TerrainLayerStack) -> ShaderMaterial:
 	var albedo_images: Array[Image] = []
 	var height_images: Array[Image] = []
 	for i in count:
-		albedo_images.append(_prepare_layer_image(albedo_sources[i], albedo_size, Color.WHITE))
-		height_images.append(_prepare_layer_image(height_sources[i], height_size, Color(0.5, 0.5, 0.5, 1.0)))
+		albedo_images.append(_prepare_layer_image(albedo_sources[i], albedo_size, Color.WHITE, Image.COMPRESS_SOURCE_SRGB))
+		height_images.append(_prepare_layer_image(height_sources[i], height_size, Color(0.5, 0.5, 0.5, 1.0), Image.COMPRESS_SOURCE_GENERIC))
 
 	var albedo_array := Texture2DArray.new()
 	var albedo_error := albedo_array.create_from_images(albedo_images)
@@ -89,6 +99,10 @@ static func create_material(stack: TerrainLayerStack) -> ShaderMaterial:
 	result.set_shader_parameter("layer_albedo_array", albedo_array)
 	result.set_shader_parameter("layer_height_array", height_array)
 	result.set_shader_parameter("layer_params", params_texture)
+	result.set_shader_parameter("normal_scale", stack.rock_relief)
+	result.set_shader_parameter("albedo_contrast", stack.rock_contrast)
+	result.set_shader_parameter("detail_normal_weight", stack.rock_grain)
+	result.set_shader_parameter("macro_variation", stack.color_variation)
 	return result
 
 
@@ -111,24 +125,24 @@ static func _create_fallback_image(target_size: Vector2i, fallback: Color) -> Im
 	return image
 
 
-static func _prepare_layer_image(source: Texture2D, target_size: Vector2i, fallback: Color) -> Image:
+static func _prepare_layer_image(source: Texture2D, target_size: Vector2i, fallback: Color, compress_source: int = Image.COMPRESS_SOURCE_GENERIC) -> Image:
 	var image: Image = source.get_image() if source != null else null
 
 	if image == null or image.is_empty():
-		return _create_fallback_image(target_size, fallback)
+		image = _create_fallback_image(target_size, fallback)
+	else:
+		image = image.duplicate()
 
-	image = image.duplicate()
-
-	# Imported textures may be stored in VRAM-compressed formats (BC/ETC/ASTC).
-	# Decompress before convert(), resize(), or generate_mipmaps().
-	if image.is_compressed():
-		var decompress_error := image.decompress()
-		if decompress_error != OK:
-			push_error(
-				"Could not decompress terrain texture '%s'. Error: %s. Using fallback color."
-				% [source.resource_path, decompress_error]
-			)
-			return _create_fallback_image(target_size, fallback)
+		# Imported textures may be stored in VRAM-compressed formats (BC/ETC/ASTC).
+		# Decompress before convert(), resize(), or generate_mipmaps().
+		if image.is_compressed():
+			var decompress_error := image.decompress()
+			if decompress_error != OK:
+				push_error(
+					"Could not decompress terrain texture '%s'. Error: %s. Using fallback color."
+					% [source.resource_path, decompress_error]
+				)
+				image = _create_fallback_image(target_size, fallback)
 
 	if image.get_format() != Image.FORMAT_RGBA8:
 		image.convert(Image.FORMAT_RGBA8)
@@ -148,5 +162,14 @@ static func _prepare_layer_image(source: Texture2D, target_size: Vector2i, fallb
 			% [source.resource_path, mip_error]
 		)
 		return _create_fallback_image(target_size, fallback)
+
+	# VRAM-compress the layer: the rainbow profile has 40+ layers, and an
+	# uncompressed RGBA8 array would cost ~1 GB of texture memory.
+	var compress_error := image.compress(Image.COMPRESS_S3TC, compress_source)
+	if compress_error != OK:
+		push_warning(
+			"Could not VRAM-compress terrain texture (layer %s). Error: %s. Keeping uncompressed."
+			% [source.resource_path if source != null else "fallback", compress_error]
+		)
 
 	return image

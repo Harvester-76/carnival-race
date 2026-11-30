@@ -4,10 +4,11 @@
 [ext_resource type="Texture2D" uid="uid://ds5vdqp5k486g" path="res://terrain/materials/Red_rock_height.png" id="2_fpjkx"]
 
 [resource]
-albedo_color = Color(0.50980395, 0.2784314, 0.18039216, 0)
+albedo_color = Color(0.5, 0.55, 0.3, 0)
 albedo_texture = ExtResource("1_nw81h")
 roughness = 1.0
+metallic_specular = 0.0
 heightmap_enabled = true
 heightmap_scale = 16.0
 heightmap_texture = ExtResource("2_fpjkx")
-uv1_scale = Vector3(0.001, 0.001, 0.001)
+uv1_scale = Vector3(0.00033, 0.00033, 0.00033)

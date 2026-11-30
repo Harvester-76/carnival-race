@@ -1,0 +1,10 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://m2r7cv90hxy4"]
+
+[ext_resource type="Texture2D" uid="uid://ds5vdqp5k486g" path="res://terrain/materials/Red_rock_height.png" id="1_height"]
+
+[resource]
+albedo_color = Color(0.06, 0.75, 1, 1)
+heightmap_enabled = true
+heightmap_texture = ExtResource("1_height")
+roughness = 0.5
+metallic_specular = 0.3
