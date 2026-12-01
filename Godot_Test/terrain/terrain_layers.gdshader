@@ -33,6 +33,20 @@ uniform float macro_variation = 0.22;        // +/- colour drift over 50 m-3 km
 uniform float vein_contrast = 0.35;         // gem bands: height map darkens the hollows (stone, not paint)
 uniform float gloss_transition_m = 2.0;      // shine stops here at layer boundaries; colour keeps its own width
 
+// Beds: horizontal erosion bands without geometry. The factory builds a table (height -> recess and its
+// slope) from the stack's layers; at a bed edge the normal tilts up (lit ledge) or down (shadowed
+// overhang), and a recessed bed is a little darker. Cliffs and slopes only.
+uniform sampler2D bed_lut : filter_linear, repeat_disable;
+uniform float bed_lut_y0 = 0.0;            // height range covered by the table, metres
+uniform float bed_lut_y1 = 5120.0;
+uniform float bed_slope_max = 4.0;         // slope stored at the ends of the table's scale
+uniform float bed_bevel = 1.0;             // strength of the normal tilt at bed edges
+uniform float bed_darkening = 0.5;         // darkening of the most recessed bed
+uniform float bed_shadow = 0.7;            // shadow of a hard bed on the softer bed below it
+uniform float bed_recess_m = 55.0;         // recess of the softest bed, metres (scale of the table)
+uniform float bed_shadow_span = 400.0;     // metres: distance to an overhanging edge is stored on this scale
+uniform vec3 sun_direction_world = vec3(0.4394, 0.6428, 0.6275);   // towards the sun; main.gd sets it from its DirectionalLight3D
+
 uniform sampler2DArray layer_albedo_array : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray layer_height_array : filter_linear_mipmap, repeat_enable;
 uniform sampler2D layer_params : filter_nearest;
@@ -312,6 +326,18 @@ vec4 sample_layer(int layer, vec3 p, vec3 n, vec3 view_world, float cam_dist, ou
 	return vec4(albedo, roughness);
 }
 
+// Bed table at this fragment's height: r = recess, g = slope, b = distance up to an
+// overhanging edge, a = how far that edge protrudes over the face below.
+vec4 bed_lookup() {
+	float u = clamp((world_position.y - bed_lut_y0) / max(bed_lut_y1 - bed_lut_y0, 1.0), 0.0, 1.0);
+	return texture(bed_lut, vec2(u, 0.5));
+}
+
+// Cliffs and slopes only: 1 on a vertical wall, 0 on flat ground.
+float bed_steep() {
+	return 1.0 - smoothstep(0.55, 0.95, clamp(normalize(world_normal).y, 0.0, 1.0));
+}
+
 vec4 sample_stack(float height_m, vec3 p, vec3 n, vec3 view_world, float cam_dist, out float metallic, out float specular, out float slope_factor, out float textured, out vec3 mapped_normal) {
 	int count = max(layer_count, 1);
 	float cursor = base_height_m;
@@ -373,6 +399,26 @@ void fragment() {
 
 	float flat_surface = smoothstep(0.55, 0.95, clamp(mapped_normal.y, 0.0, 1.0));
 	ALBEDO = mix(surface.rgb, slope_tint, flat_surface * slope_tint_strength * slope_factor);
+
+	// Beds: horizontal erosion bands on cliffs and slopes only (flat ground keeps its tint).
+	float steep = 1.0 - flat_surface;
+	if (steep > 0.001 && (bed_bevel > 0.0 || bed_darkening > 0.0 || bed_shadow > 0.0)) {
+		vec4 bed = bed_lookup();
+		// Positive slope = the wall steps back going up: the connecting face looks up (lit ledge).
+		// Negative = it steps out going up: the face looks down (shadowed overhang).
+		mapped_normal = normalize(vec3(mapped_normal.x, mapped_normal.y + (bed.g * 2.0 - 1.0) * bed_slope_max * bed_bevel * steep, mapped_normal.z));
+		ALBEDO *= 1.0 - bed_darkening * bed.r * steep;
+		// Shadow of the lip: a harder bed above sticks out over this face. On a wall the sun
+		// reaches, the shadow extends recess * a * sun.y / sun.h metres down from that edge.
+		// (Written into the albedo: Godot 4.7's light() cannot scale the engine's own lighting.)
+		vec2 n_h = normalize(n.xz);
+		float sun_h = dot(sun_direction_world.xz, n_h);
+		if (bed.a > 0.001 && sun_h > 0.001 && sun_direction_world.y > 0.001) {
+			float reach = bed.a * bed_recess_m * sun_direction_world.y / sun_h;
+			float shadow = 1.0 - smoothstep(reach * 0.6, reach, bed.b * bed_shadow_span);
+			ALBEDO *= 1.0 - bed_shadow * shadow * steep;
+		}
+	}
 	ALBEDO *= mix(1.0 - steep_slope_darkening, 1.0, clamp(mapped_normal.y, 0.0, 1.0));
 	NORMAL = normalize((VIEW_MATRIX * vec4(mapped_normal, 0.0)).xyz);
 	ROUGHNESS = surface.a;

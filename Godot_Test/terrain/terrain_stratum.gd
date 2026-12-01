@@ -17,3 +17,6 @@ class_name TerrainStratum
 @export_range(1, 8, 1) var parallax_steps := 6
 ## Strength of the view-angle rainbow hue shift (gem/vein layers).
 @export_range(0.0, 1.0, 0.01) var iridescence := 0.0
+## How far erosion has recessed this layer relative to its neighbours (shader only, no geometry):
+## 0 = hard, stands out as a ledge; 1 = soft, sits in a shadowed band.
+@export_range(0.0, 1.0, 0.01) var erosion_softness := 0.5

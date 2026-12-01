@@ -5,7 +5,7 @@ const DEFAULT_SOURCE_PATH := "res://static_track_pipeline/procedural_track_sourc
 const ROUTE_PAD := 7500.0
 const MAIN_JOIN_EXTENSION := 3000.0
 const COLLISION_STEP := 31.25
-const PRESENTATION_STEPS := {"base": 125.0, "detail": 31.25}
+const PRESENTATION_STEPS := {"base": 62.5, "detail": 31.25}   # видимый меш Static: 62.5 м, чтобы эрозия стен читалась вблизи
 const CHUNK_VARIANTS := [1000.0, 2000.0]
 const BOUNDS_GRID := 2000.0
 

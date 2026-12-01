@@ -19,6 +19,7 @@ thickness_m = 650.0
 transition_width_m = 6.0
 texture_uv_scale = 0.0
 height_normal_strength = 3.0
+erosion_softness = 0.6
 
 [sub_resource type="Resource" id="Stratum_I_Red"]
 script = ExtResource("2_stratum_script")
@@ -29,6 +30,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_I_Orange"]
 script = ExtResource("2_stratum_script")
@@ -39,6 +41,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_I_Yellow"]
 script = ExtResource("2_stratum_script")
@@ -49,6 +52,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_I_Green"]
 script = ExtResource("2_stratum_script")
@@ -59,6 +63,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_I_Cyan"]
 script = ExtResource("2_stratum_script")
@@ -69,6 +74,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_I_Blue"]
 script = ExtResource("2_stratum_script")
@@ -79,6 +85,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_I_Violet"]
 script = ExtResource("2_stratum_script")
@@ -89,6 +96,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="RedRock1"]
 script = ExtResource("2_stratum_script")
@@ -98,6 +106,7 @@ thickness_m = 2000.0
 transition_width_m = 6.0
 texture_uv_scale = 0.0
 height_normal_strength = 3.0
+erosion_softness = 0.6
 
 [sub_resource type="Resource" id="Stratum_II_Red"]
 script = ExtResource("2_stratum_script")
@@ -108,6 +117,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_II_Orange"]
 script = ExtResource("2_stratum_script")
@@ -118,6 +128,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_II_Yellow"]
 script = ExtResource("2_stratum_script")
@@ -128,6 +139,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_II_Green"]
 script = ExtResource("2_stratum_script")
@@ -138,6 +150,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_II_Cyan"]
 script = ExtResource("2_stratum_script")
@@ -148,6 +161,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_II_Blue"]
 script = ExtResource("2_stratum_script")
@@ -158,6 +172,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_II_Violet"]
 script = ExtResource("2_stratum_script")
@@ -168,6 +183,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Red"]
 script = ExtResource("2_stratum_script")
@@ -178,6 +194,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Orange"]
 script = ExtResource("2_stratum_script")
@@ -188,6 +205,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Yellow"]
 script = ExtResource("2_stratum_script")
@@ -198,6 +216,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Green"]
 script = ExtResource("2_stratum_script")
@@ -208,6 +227,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Cyan"]
 script = ExtResource("2_stratum_script")
@@ -218,6 +238,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Blue"]
 script = ExtResource("2_stratum_script")
@@ -228,6 +249,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_III_Violet"]
 script = ExtResource("2_stratum_script")
@@ -238,6 +260,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Red"]
 script = ExtResource("2_stratum_script")
@@ -248,6 +271,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Orange"]
 script = ExtResource("2_stratum_script")
@@ -258,6 +282,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Yellow"]
 script = ExtResource("2_stratum_script")
@@ -268,6 +293,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Green"]
 script = ExtResource("2_stratum_script")
@@ -278,6 +304,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Cyan"]
 script = ExtResource("2_stratum_script")
@@ -288,6 +315,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Blue"]
 script = ExtResource("2_stratum_script")
@@ -298,6 +326,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_IV_Violet"]
 script = ExtResource("2_stratum_script")
@@ -308,6 +337,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Red"]
 script = ExtResource("2_stratum_script")
@@ -318,6 +348,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Orange"]
 script = ExtResource("2_stratum_script")
@@ -328,6 +359,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Yellow"]
 script = ExtResource("2_stratum_script")
@@ -338,6 +370,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Green"]
 script = ExtResource("2_stratum_script")
@@ -348,6 +381,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Cyan"]
 script = ExtResource("2_stratum_script")
@@ -358,6 +392,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Blue"]
 script = ExtResource("2_stratum_script")
@@ -368,6 +403,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_V_Violet"]
 script = ExtResource("2_stratum_script")
@@ -378,6 +414,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="RedRock2"]
 script = ExtResource("2_stratum_script")
@@ -387,6 +424,7 @@ thickness_m = 1000.0
 transition_width_m = 6.0
 texture_uv_scale = 0.0
 height_normal_strength = 3.0
+erosion_softness = 0.6
 
 [sub_resource type="Resource" id="Stratum_VI_Red"]
 script = ExtResource("2_stratum_script")
@@ -397,6 +435,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_VI_Orange"]
 script = ExtResource("2_stratum_script")
@@ -407,6 +446,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_VI_Yellow"]
 script = ExtResource("2_stratum_script")
@@ -417,6 +457,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_VI_Green"]
 script = ExtResource("2_stratum_script")
@@ -427,6 +468,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_VI_Cyan"]
 script = ExtResource("2_stratum_script")
@@ -437,6 +479,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_VI_Blue"]
 script = ExtResource("2_stratum_script")
@@ -447,6 +490,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [sub_resource type="Resource" id="Stratum_VI_Violet"]
 script = ExtResource("2_stratum_script")
@@ -457,6 +501,7 @@ transition_width_m = 0.25
 texture_uv_scale = 0.003
 height_normal_strength = 3.0
 iridescence = 0.35
+erosion_softness = 0.0
 
 [resource]
 script = ExtResource("1_stack_script")

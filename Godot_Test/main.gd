@@ -17,6 +17,7 @@ var active_ship_profile: Dictionary = {}
 const TRACK_STORAGE_SCRIPT := preload("res://static_track_pipeline/track_storage.gd")
 const TERRAIN_MATERIAL_FACTORY := preload("res://terrain/terrain_material_factory.gd")
 const TERRAIN_LAYER_STACK := preload("res://terrain/canyon_terrain_stack.tres")
+const TERRAIN_NOISE := preload("res://terrain_noise.gd")
 const KARNAVAL_SKY_CONTROLLER := preload("res://environment/karnaval_sky_controller.gd")
 const DETACH_PREFIX := ["SM_Engine_", "SM_Wing_", "SM_Spotlight_", "SM_Glass_", "SM_Hatch_", "SM_Foot_"]
 const CAM_MODES := ["chase", "far", "side", "free", "right", "cockpit"]
@@ -523,6 +524,7 @@ var p_rim_ever := false                                                      # �
 var p_side := false                                                          # хоть раз на боковой ветке трассы
 
 func _build_track() -> void:
+	_ero_init()                                                           # seed эрозии и ярусы: до ветки кэша, чтобы не зависеть от перезагрузки сцены
 	var km := [Vector2(0, -0), Vector2(0, -3.44), Vector2(0, -6.88), Vector2(0.43, -10.32), Vector2(1.89, -13.33), Vector2(4.47, -15.31), Vector2(7.91, -16.17), Vector2(11.35, -16.17), Vector2(14.62, -17.37), Vector2(18.06, -19.44), Vector2(21.5, -20.3), Vector2(24.77, -18.23), Vector2(27.18, -14.79), Vector2(28.38, -10.75), Vector2(27.78, -7.31), Vector2(25.8, -4.47), Vector2(25.37, -1.29), Vector2(27.35, 2.15), Vector2(29.07, 6.02), Vector2(28.21, 9.89), Vector2(25.11, 12.21), Vector2(21.5, 12.21), Vector2(18.23, 10.32), Vector2(14.96, 10.84), Vector2(11.52, 13.59), Vector2(8.08, 16.34), Vector2(4.82, 15.65), Vector2(1.89, 11.7), Vector2(0.09, 6.02)]
 	track_open = false
 	var gen_cuts: Array = []
@@ -835,6 +837,63 @@ func _shelf_extra(sv: float) -> float:
 	for c in narrow_s: k = maxf(k, 1.0 - smoothstep(1500.0, 3500.0, absf(sv - c)))
 	return SHELF_EXTRA * (1.0 - 0.85 * k)
 
+# --- крупная эрозия склонов и ярусы обрывов: детерминированно, зависят только от track_seed ---
+var erosion_on := true                     # false = ровные стены, как раньше
+var tiers_on := false                      # ярусы обрывов: выключены — ступени ~100 м не выдерживают сетку 62.5 м (LOD1 и запечённый меш Static): «зубцы» и колонны
+var erosion_gain := 0.20                  # глубина промоин — доля расстояния от оси до стенки (стенка сдвигается по горизонтали)
+var erosion_shape := 2.0                   # нелинейность шума: 1 = как есть, 2 = парабола x(2-x): промоины и бутаны чаще на полную глубину, но без обрывов в месте смены знака
+var erosion_cell := 620.0                  # характерный размер промоин, м
+const EROSION_OUT := 0.33                  # выступы наружу слабее промоин
+# размер ячеек шума — erosion_cell; вторая октава мельче в 2.7 раза
+const EROSION_GATE0 := 90.0                # в ед. dd: ниже — русло, эрозии нет; полная сила от EROSION_GATE1
+const EROSION_GATE1 := 230.0
+const EROSION_MAX_DD := 1300.0             # дальше кромки шум не считается
+const EROSION_SEED_MUL := 1013904223
+const EROSION_SEED_ADD := 17
+const TIER_START := [420.0, 650.0, 900.0]  # начала трёх обрывов (ед. dd), как раньше
+const TIER_OLD_W := [60.0, 60.0, 70.0]     # их прежняя ширина
+var tier_steps := 2                       # на сколько ступеней разбит каждый обрыв
+var tier_cliff_w := 41.0                   # ширина ступени (ед. dd, ~100 м): уже нельзя — на сетке 31 м грань распадается на «травинки»
+var tier_bench_w := 28.0                   # ширина полки между ступенями (ед. dd, ~70 м), ±25% по хэшу номера яруса
+var ero_seed := 17
+var ero_sms := PackedInt64Array()          # перемешанные каналы шума для октав эрозии (считаются один раз)
+var tier_e := PackedFloat64Array()         # на каждый обрыв: начало/конец ступени 1, 2 и 3 (ед. dd, без ex)
+
+func _ero_init() -> void:                                                    # зависит только от track_seed: вызывается до ветки кэша трассы
+	ero_seed = (track_seed * EROSION_SEED_MUL + EROSION_SEED_ADD) & 0xFFFFFFFF
+	ero_sms = TERRAIN_NOISE.octave_seeds(ero_seed, 2)
+	var st := maxi(tier_steps, 1)
+	tier_e.resize(TIER_START.size() * st * 2)
+	for k in TIER_START.size():
+		var cur: float = TIER_START[k]
+		for i in st:
+			tier_e[k * st * 2 + i * 2] = cur
+			cur += tier_cliff_w
+			tier_e[k * st * 2 + i * 2 + 1] = cur
+			if i < st - 1: cur += tier_bench_w * (0.75 + 0.5 * TERRAIN_NOISE.hash1(k * 8 + i, ero_seed))    # твёрдые и мягкие слои чередуются
+
+func _erosion(x: float, z: float, dd: float) -> float:                       # множитель сдвига стенки: >0 вглубь (промоины), <0 наружу (бутаны)
+	if dd <= EROSION_GATE0 or dd >= EROSION_MAX_DD: return 0.0
+	if ero_sms.is_empty(): _ero_init()
+	var e := TERRAIN_NOISE.fbm2m(x, z, erosion_cell, ero_sms)                 # шум в мировых координатах: там, где каньоны перекрываются, узор непрерывен
+	if e < 0.0: e = -_ero_shape(-e) * EROSION_OUT
+	else: e = _ero_shape(e)
+	return erosion_gain * e * smoothstep(EROSION_GATE0, EROSION_GATE1, dd)
+
+func _ero_shape(v: float) -> float:                                          # только базовые операции и корень: побитно одинаковый результат на всех платформах (IEEE-754)
+	if erosion_shape == 2.0: return v * (2.0 - v)                            # парабола: наклон у нуля конечный (у корня — бесконечный, получались отвесные «швы»)
+	if erosion_shape == 0.5: return sqrt(v)
+	return v                                                               # 1 = без нелинейности
+
+func _tier(dd: float, k: int, ex: float) -> float:                           # 0..1 по высоте обрыва k: лестница из TIER_STEPS ступеней
+	if not tiers_on: return smoothstep(TIER_START[k] + ex, TIER_START[k] + TIER_OLD_W[k] + ex, dd)
+	if tier_e.is_empty(): _ero_init()
+	var b := k * maxi(tier_steps, 1) * 2
+	var h := 0.0
+	for i in maxi(tier_steps, 1):
+		h += smoothstep(tier_e[b + i * 2] + ex, tier_e[b + i * 2 + 1] + ex, dd)
+	return h / float(maxi(tier_steps, 1))
+
 func height(x: float, z: float) -> float:
 	# Основной путь и срезки образуют одну поверхность. При выборе только
 	# ближайшей линии переход между перекрывающимися коридорами создаёт скачок высоты.
@@ -867,11 +926,13 @@ func _h_at(x: float, z: float, q3: Vector3) -> float:
 	var ds := minf(sv, trk_len - sv)                                     # расстояние до линии старта вдоль трассы
 	var startw := 1.0 + 0.9 * exp(-(ds / 2200.0) * (ds / 2200.0))        # на старте каньон шире
 	var dd: float = q.x / (WIDTH_SCALE * startw * _wk(sv) * pw) * (1.0 + 0.22 * sin(sv * 0.00045 + 0.5) + 0.12 * sin(sv * 0.0013))
+	var dde := (dd * (1.0 + _erosion(x, z, dd))) if erosion_on else dd     # эрозия сдвигает стенку по горизонтали — обрыв уходит целиком; русло и столбы в тупиках остаются на dd
 	var hs := PLATEAU_Y / 700.0
 	var ex := _shelf_extra(sv)                                           # на сколько расширен второй ярус (в тех же единицах dd); русло и первая стенка прежние
-	var h := hs * (140.0 * smoothstep(60.0, 300.0, dd) + 160.0 * smoothstep(420.0 + ex, 480.0 + ex, dd) + 170.0 * smoothstep(650.0 + ex, 710.0 + ex, dd) + 230.0 * smoothstep(900.0 + ex, 970.0 + ex, dd))
-	h -= 12.0 * exp(-(dd / 22.0) * (dd / 22.0))
-	var fade := 1.0 - smoothstep(940.0 + ex, 1000.0 + ex, dd)
+	var h := hs * (140.0 * smoothstep(60.0, 300.0, dde) + 160.0 * _tier(dde, 0, ex) + 170.0 * _tier(dde, 1, ex) + 230.0 * _tier(dde, 2, ex))
+	h -= 12.0 * exp(-(dde / 22.0) * (dde / 22.0))
+	var rim := ((tier_e[tier_e.size() - 1] if tiers_on and not tier_e.is_empty() else TIER_START[2] + TIER_OLD_W[2]) + ex)     # верхняя кромка последнего обрыва
+	var fade := 1.0 - smoothstep(rim - 30.0, rim + 30.0, dde)
 	var nz := sin(x * 0.071 + z * 0.053) * sin(z * 0.067 - x * 0.031) + 0.5 * sin(x * 0.19 + z * 0.13) + 0.6 * sin((x + z) * 0.013)
 	h += nz * 6.0 * fade
 	if spk >= 0: h = _spur_pillars(x, z, h, dd, spd, float((spurs[spk] as Dictionary)["len"]))
@@ -1490,11 +1551,12 @@ func _build_world() -> void:
 	sun.light_energy = 1.3; sun.shadow_enabled = true; sun.directional_shadow_max_distance = 600.0; add_child(sun)
 	sky_controller.bind_sun_light(sun)
 	terr_mat = TERRAIN_MATERIAL_FACTORY.create_material(TERRAIN_LAYER_STACK)
+	terr_mat.set_shader_parameter("sun_direction_world", sun.global_basis.z.normalized())     # тени от карнизов пластов в шейдере считают от направления солнца
 	# бесконечное плато вокруг каньона (следует за кораблём)
 
 func _gen_tile(key: Vector3i) -> void:
-	# считается в потоке: вершины/нормали/индексы плитки рельефа 1000x1000 м (lod 0: шаг ~31 м, lod 1: ~62 м, lod 2: 250 м)
-	var n := 32 if key.z == 0 else (16 if key.z == 1 else 4)
+	# считается в потоке: вершины/нормали/индексы плитки рельефа 1000x1000 м (lod 0: шаг ~31 м, lod 1: ~62 м, lod 2: ~125 м)
+	var n := 32 if key.z == 0 else (16 if key.z == 1 else 8)
 	var step := TILE / n
 	var w := n + 3
 	var hgt := PackedFloat32Array(); hgt.resize(w * w)
@@ -1513,13 +1575,32 @@ func _gen_tile(key: Vector3i) -> void:
 				hgt[(i + 1) * w + col] = (hgt[i * w + col] + hgt[(i + 2) * w + col]) * 0.5
 	var verts := PackedVector3Array(); verts.resize((n + 1) * (n + 1))
 	var norms := PackedVector3Array(); norms.resize((n + 1) * (n + 1))
-	for j in n + 1:
-		for i in n + 1:
-			var gi := (j + 1) * w + (i + 1)
-			var dhx := (hgt[gi + 1] - hgt[gi - 1]) / (2.0 * step)
-			var dhz := (hgt[gi + w] - hgt[gi - w]) / (2.0 * step)
-			verts[j * (n + 1) + i] = Vector3(x0 + i * step, hgt[gi], z0 + j * step)
-			norms[j * (n + 1) + i] = Vector3(-dhx, 1.0, -dhz).normalized()
+	if key.z >= 1:
+		# Грубые уровни: нормали по сглаженным уклонам (окно 3x3). На отвесных стенах разность соседних
+		# колонок скачет от точки к точке и стена уходит «в рубчик»; сглаживание убирает полосы, не трогая геометрию.
+		var sx := PackedFloat32Array(); sx.resize(w * w)
+		var sz := PackedFloat32Array(); sz.resize(w * w)
+		var inv := 1.0 / (2.0 * step)
+		for j in range(1, w - 1):
+			for i in range(1, w - 1):
+				var g := j * w + i
+				sx[g] = (hgt[g + 1] - hgt[g - 1]) * inv
+				sz[g] = (hgt[g + w] - hgt[g - w]) * inv
+		for j in n + 1:
+			for i in n + 1:
+				var gi := (j + 1) * w + (i + 1)
+				var ax := (sx[gi - 1] + sx[gi + 1] + sx[gi - w] + sx[gi + w]) * 2.0 + sx[gi] * 4.0 + sx[gi - w - 1] + sx[gi - w + 1] + sx[gi + w - 1] + sx[gi + w + 1]
+				var az := (sz[gi - 1] + sz[gi + 1] + sz[gi - w] + sz[gi + w]) * 2.0 + sz[gi] * 4.0 + sz[gi - w - 1] + sz[gi - w + 1] + sz[gi + w - 1] + sz[gi + w + 1]
+				verts[j * (n + 1) + i] = Vector3(x0 + i * step, hgt[gi], z0 + j * step)
+				norms[j * (n + 1) + i] = Vector3(-ax, 16.0, -az).normalized()
+	else:
+		for j in n + 1:
+			for i in n + 1:
+				var gi := (j + 1) * w + (i + 1)
+				var dhx := (hgt[gi + 1] - hgt[gi - 1]) / (2.0 * step)
+				var dhz := (hgt[gi + w] - hgt[gi - w]) / (2.0 * step)
+				verts[j * (n + 1) + i] = Vector3(x0 + i * step, hgt[gi], z0 + j * step)
+				norms[j * (n + 1) + i] = Vector3(-dhx, 1.0, -dhz).normalized()
 	var idx := PackedInt32Array(); idx.resize(n * n * 6)
 	var k := 0
 	for j in n:

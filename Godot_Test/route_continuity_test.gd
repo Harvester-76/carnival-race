@@ -102,12 +102,16 @@ func _run() -> void:
 	var very_coarse_data: Array = (track.get("chunk_data") as Dictionary)[Vector3i(78, -200, 2)]
 	var very_coarse_vertices: PackedVector3Array = very_coarse_data[0]
 	var lod0_lod2_error := 0.0
+	var lod2_cells := very_coarse_vertices.size()          # (n+1)^2 вершин: шаг LOD2 = 32 / n клеток LOD0
+	var lod2_n := int(round(sqrt(float(lod2_cells)))) - 1
+	var coarse_stride2 := lod2_n + 1
+	var per := 32 / lod2_n
 	for j in range(1, 32):
 		var y := fine_vertices[j * fine_stride + 32].y
-		var lower := (j / 8) * 8
-		var t := float(j - lower) / 8.0
-		var c0 := very_coarse_vertices[(lower / 8) * 5].y
-		var c1 := very_coarse_vertices[((lower / 8) + 1) * 5].y
+		var lower := (j / per) * per
+		var t := float(j - lower) / float(per)
+		var c0 := very_coarse_vertices[(lower / per) * coarse_stride2].y
+		var c1 := very_coarse_vertices[((lower / per) + 1) * coarse_stride2].y
 		lod0_lod2_error = maxf(lod0_lod2_error, absf(y - lerpf(c0, c1, t)))
 
 
