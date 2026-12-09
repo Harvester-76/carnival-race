@@ -2,7 +2,8 @@ extends RefCounted
 class_name StaticTrackExportJob
 
 const DEFAULT_SOURCE_PATH := "res://static_track_pipeline/procedural_track_source.gd"
-const ROUTE_PAD := 7500.0
+const ROUTE_PAD := 25000.0          # запас прямоугольной области рельефа (region_bounds) и ширина коридоров выпечки вокруг трассы, срезок и тупиков.
+                                    # Больше INFL (7,5 км), поэтому клетки области без выпечки — ровное плато (StaticTrackRuntime._load_region)
 const MAIN_JOIN_EXTENSION := 3000.0
 const COLLISION_STEP := 31.25
 const PRESENTATION_STEPS := {"base": 62.5, "detail": 31.25}   # видимый меш Static: 62.5 м, чтобы эрозия стен читалась вблизи
@@ -18,6 +19,7 @@ var source_parameters := {}
 var route_polylines: Array = []
 var route_info: Array = []
 var terrain_context_paths: Array = []
+var context_polylines: Array = []         # полилинии тупиков: включаются в область выпечки наравне с трассой и срезками
 var fixture_bounds := Rect2()
 var export_mode := "fixture"
 var export_profile := "diagnostic"
@@ -266,32 +268,38 @@ func _remove_tree(path: String) -> void:
 	DirAccess.remove_absolute(path)
 
 func _prepare_routes() -> void:
+	context_polylines.clear()
+	for context_path in geometry_source.terrain_context_paths():           # тупиковые ветки уходят далеко от трассы и срезок: их каньон тоже должен попасть в выпечку целиком
+		var points: Array = context_path["points_xz_m"]
+		var poly := PackedVector2Array()
+		for p in points: poly.append(Vector2(p[0], p[1]))
+		context_polylines.append(poly)
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for poly in route_polylines:
+	for poly in route_polylines + context_polylines:
 		for point in poly:
 			lo.x = minf(lo.x, point.x); lo.y = minf(lo.y, point.y)
 			hi.x = maxf(hi.x, point.x); hi.y = maxf(hi.y, point.y)
-	lo -= Vector2(ROUTE_PAD, ROUTE_PAD); hi += Vector2(ROUTE_PAD, ROUTE_PAD)
+	fixture_bounds = region_bounds(route_polylines + context_polylines, ROUTE_PAD, lo, hi)
+	terrain_context_paths = geometry_source.terrain_context_paths()        # для графа маршрутов и визуализации: теперь все внутри границ
+
+static func region_bounds(polylines: Array, pad: float, p_lo := Vector2(INF, INF), p_hi := Vector2(-INF, -INF)) -> Rect2:
+	# Прямоугольная область рельефа: охватывающий прямоугольник трассы, срезок и тупиков + запас, по сетке чанков (2 км).
+	# Внутри области — рельеф (выпеченные чанки и ровные клетки плато), снаружи — плоскости дальнего поля (main._build_far_field).
+	var lo := p_lo
+	var hi := p_hi
+	for poly in polylines:
+		for point in poly:
+			lo.x = minf(lo.x, point.x); lo.y = minf(lo.y, point.y)
+			hi.x = maxf(hi.x, point.x); hi.y = maxf(hi.y, point.y)
+	lo -= Vector2(pad, pad); hi += Vector2(pad, pad)
 	lo = Vector2(floor(lo.x / BOUNDS_GRID) * BOUNDS_GRID, floor(lo.y / BOUNDS_GRID) * BOUNDS_GRID)
 	hi = Vector2(ceil(hi.x / BOUNDS_GRID) * BOUNDS_GRID, ceil(hi.y / BOUNDS_GRID) * BOUNDS_GRID)
-	fixture_bounds = Rect2(lo, hi - lo)
-	terrain_context_paths.clear()
-	for context_path in geometry_source.terrain_context_paths():
-		var points: Array = context_path["points_xz_m"]
-		var touches_context := false
-		for i in range(points.size() - 1):
-			var a := Vector2(points[i][0], points[i][1])
-			var b := Vector2(points[i + 1][0], points[i + 1][1])
-			if _segment_rect_distance(a, b, fixture_bounds) <= ROUTE_PAD:
-				touches_context = true
-				break
-		if touches_context:
-			terrain_context_paths.append(context_path)
+	return Rect2(lo, hi - lo)
 
 func _select_chunks(chunk_size: float, pad: float) -> Array:
 	var chosen := {}
-	for poly in route_polylines:
+	for poly in route_polylines + context_polylines:                       # область = коридоры вокруг трассы, срезок и тупиков
 		for i in range(poly.size() - 1):
 			var a: Vector2 = poly[i]
 			var b: Vector2 = poly[i + 1]
