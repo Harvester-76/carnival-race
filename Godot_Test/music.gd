@@ -11,7 +11,7 @@ var files := ["", ""]
 var mode := ""                       # menu | intro | race | results
 var idx := 0
 var pl: Array = []
-var tws: Array = [null, null]
+var fades: Array = [null, null]         # затухание трека до остановки: {from, t0, dur} — по реальным часам в _process
 var cur := 0
 var paused := false
 var last_menu := -1                  # какой трек меню играл в прошлый раз
@@ -25,19 +25,26 @@ func _vol_db() -> float:
 	var key := "menu_music" if (mode == "menu" or mode == "results") else "music"       # у меню и таблицы результатов своя громкость: по умолчанию тише, чем в гонке
 	return linear_to_db(maxf(float(cfg.get(key, 0.5 if key == "menu_music" else 0.8)), 0.0001))
 
+func _process(_dt: float) -> void:                                          # реальное время: в меню и на паузе Engine.time_scale = 0, delta был бы нулевым и затухание встало бы
+	var now := Time.get_ticks_msec() / 1000.0
+	for i in 2:
+		if fades[i] == null: continue
+		var fade: Dictionary = fades[i]
+		var p: AudioStreamPlayer = pl[i]
+		var k := clampf((now - float(fade["t0"])) / maxf(float(fade["dur"]), 0.001), 0.0, 1.0)
+		p.volume_db = lerpf(float(fade["from"]), -60.0, k)
+		if k >= 1.0: p.stop(); fades[i] = null
+
 func refresh() -> void:
 	var p: AudioStreamPlayer = pl[cur]
-	if p.playing and tws[cur] == null: p.volume_db = _vol_db()
+	if p.playing and fades[cur] == null: p.volume_db = _vol_db()
 
 func _play(file: String, fade := 1.0) -> void:
 	var old: AudioStreamPlayer = pl[cur]
-	if old.playing:
-		if tws[cur] != null: (tws[cur] as Tween).kill()
-		var tw := create_tween(); tws[cur] = tw
-		tw.tween_property(old, "volume_db", -60.0, fade); tw.tween_callback(old.stop)
+	if old.playing: fades[cur] = {"from": old.volume_db, "t0": Time.get_ticks_msec() / 1000.0, "dur": fade}
 	cur = 1 - cur
 	var n: AudioStreamPlayer = pl[cur]
-	if tws[cur] != null: (tws[cur] as Tween).kill(); tws[cur] = null
+	fades[cur] = null
 	var st := load(DIR + file) as AudioStream
 	if st == null: return
 	files[cur] = file

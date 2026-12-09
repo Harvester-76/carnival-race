@@ -317,6 +317,7 @@ func ship_menu_pic(i: int) -> Texture2D:                                   # п�
 		if p != "" and ResourceLoader.exists(p): return load(p)
 	return null
 var tech_open := false
+var physics_frozen := false              # сервер физики выключен, мир заморожен (меню, пауза) — см. _sync_physics
 var tech_shot_n := 0
 func P(k: String) -> float: return tune.v[k]
 # --- лог полёта: flight_log.csv рядом с проектом (перезаписывается при каждом запуске), 20 Гц; F5 / кнопка B = пометка «здесь что-то не так» ---
@@ -1128,6 +1129,7 @@ func _reload_game() -> void:                                                # п
 		push_error("Cannot reload game scene: main node is outside the SceneTree")
 		return
 	reload_in_progress = true
+	_sync_physics()                                                         # вызвавший уже вернул Engine.time_scale = 1 — физика нужна на время загрузки
 	set_process(false); set_physics_process(false)
 	if not use_loading: scene_tree.reload_current_scene.call_deferred(); return
 	print("RELOAD t=", Time.get_ticks_msec())
@@ -3294,6 +3296,9 @@ func _read_controls(dt: float) -> Dictionary:
 
 func _physics_process(dt: float) -> void:
 	frame += 1
+	if dt > 0.0: _sync_physics()                                               # шаг с ненулевым dt: мир разморожен (в т.ч. после прямого присваивания Engine.time_scale)
+	elif not physics_frozen: _set_physics_frozen(true)                        # нулевой dt — кадр заморожен: физику выключаем сразу, не дожидаясь _process
+	if physics_frozen: return                                               # мир заморожен: силы не прикладываем — иначе Jolt накопит их за всю паузу
 	if speedtest_active: _speedtest_frame(dt)
 	var log_basis := ship.global_transform.basis
 	var log_local_velocity_now := log_basis.inverse() * ship.linear_velocity
@@ -3731,8 +3736,23 @@ func _set_tech(on: bool) -> void:
 
 func _sync_time_scale() -> void:
 	Engine.time_scale = 0.0 if (tech_open or menu_open or (ui != null and ui.blocking())) else 1.0
+	_sync_physics()
+
+func _sync_physics() -> void:
+	# Мир замораживается через Engine.time_scale = 0, но Godot при этом продолжает тикать физику с нулевым шагом и вызывать _physics_process(0).
+	# Jolt с нулевым шагом выходит из Update сразу: приложенные силы (включая гравитацию) не применяются и не сбрасываются — копятся
+	# за всю паузу и выстреливают одним рывком на первом кадре после возврата (корабль отбрасывало в сторону). Поэтому при заморозке
+	# сервер физики выключается, а _physics_process ничего не прикладывает. Вызывается и при прямых присваиваниях Engine.time_scale.
+	var frozen := Engine.time_scale == 0.0
+	if frozen == physics_frozen: return
+	_set_physics_frozen(frozen)
+
+func _set_physics_frozen(frozen: bool) -> void:
+	physics_frozen = frozen
+	PhysicsServer3D.set_active(not frozen)
 
 func _process(dt: float) -> void:
+	_sync_physics()                                                         # сервер физики следует за Engine.time_scale (мир заморожен/разморожен)
 	_intro_fade_step()                                                         # вуаль склеек слайдов вступления
 	if Engine.get_process_frames() == 400 and "reloadtest" in OS.get_cmdline_user_args() and not Engine.has_meta("rt_done"):          # проверка перезапуска с экраном загрузки
 		Engine.set_meta("rt_done", true); reload_title = "Возврат в главное меню"; _reset()
