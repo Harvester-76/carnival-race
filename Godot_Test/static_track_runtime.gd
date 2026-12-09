@@ -12,6 +12,7 @@ const UNLOAD_RADIUS_M := 7000.0
 const PREFETCH_SECONDS := 2.5
 const MAX_LOAD_PER_TICK := 3
 const UPDATE_INTERVAL := 0.15
+const FLAT_THICKNESS := 400.0            # толщина коробки коллизии под ровной клеткой плато (верх — вровень с плато)
 
 static func has_export(root := ROOT) -> bool:
 	if root != ROOT or root.contains(".building"): return false
@@ -52,6 +53,10 @@ var presentation_load_ms := -1.0
 var pending_since := {}
 var pending_warned := {}
 var missing_files_reported := {}
+var region_rect := Rect2()               # прямоугольная область рельефа из манифеста выпечки (охват трассы, срезок и тупиков + запас); за ней — плоскости дальнего поля (main._build_far_field)
+var plateau_y := 5500.0                  # высота ровного плато в этой выпечке
+var flat_cells := {}                     # клетки области без выпеченного чанка: там рельеф — ровное плато (запас выпечки больше радиуса влияния трассы)
+var fill_mesh: MeshInstance3D
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -64,7 +69,7 @@ func configure(p_ship: RigidBody3D, p_material: Material) -> void:
 	call_deferred("_log_diagnostics")
 	print("STATIC runtime configured ship=", ship.name, " collision_loaded=", collision_bodies.size())
 
-func load_presentation(p_material: Material, p_root := ROOT) -> bool:
+func load_presentation(p_material: Material, p_root := ROOT, p_manifest: Dictionary = {}) -> bool:
 	track_root = p_root
 	presentation_dir = track_root.path_join(PRESENTATION_SUBDIR)
 	collision_dir = track_root.path_join(COLLISION_SUBDIR)
@@ -74,7 +79,45 @@ func load_presentation(p_material: Material, p_root := ROOT) -> bool:
 	terrain_material = p_material
 	_scan_collision_manifest()
 	_load_presentation_regions()
+	_load_region(p_manifest)
+	_build_plateau_fill()
 	return not collision_files.is_empty() and not visual_regions.is_empty()
+
+func _load_region(p_manifest: Dictionary) -> void:                      # границы прямоугольной области рельефа — из манифеста выпечки
+	var manifest := p_manifest
+	if manifest.is_empty():
+		var parser := JSON.new()
+		if parser.parse(FileAccess.get_file_as_string(track_root.path_join("track.json"))) == OK and parser.data is Dictionary: manifest = parser.data
+	if manifest.is_empty(): return
+	var bounds_value: Variant = manifest.get("bounds", {})
+	var params: Dictionary = manifest.get("generation_parameters", {})
+	# Клетки области без выпечки ровные только там, где до трассы, срезок и тупиков дальше запаса выпечки, а запас — не меньше радиуса влияния трассы
+	if float((manifest.get("source", {}) as Dictionary).get("route_buffer_m", 0.0)) < float(params.get("terrain_influence_m", INF)): return
+	if not bounds_value is Dictionary or not (bounds_value as Dictionary).get("min", null) is Array: return
+	plateau_y = float(params.get("plateau_y_m", plateau_y))
+	var b: Dictionary = bounds_value
+	var lo := Vector2(float(b["min"][0]), float(b["min"][2]))
+	region_rect = Rect2(lo, Vector2(float(b.get("x_size_m", 0.0)), float(b.get("z_size_m", 0.0))))
+
+func _build_plateau_fill() -> void:                                     # ровные клетки области — одна статичная сетка квадратов по сетке чанков: отверстий внутри области нет
+	if not region_rect.has_area() or collision_files.is_empty(): return
+	var fill := SurfaceTool.new(); fill.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cx0 := int(floor(region_rect.position.x / CHUNK_SIZE_M)); var cx1 := int(ceil(region_rect.end.x / CHUNK_SIZE_M))
+	var cz0 := int(floor(region_rect.position.y / CHUNK_SIZE_M)); var cz1 := int(ceil(region_rect.end.y / CHUNK_SIZE_M))
+	for cx in range(cx0, cx1):
+		for cz in range(cz0, cz1):
+			var key := Vector2i(cx, cz)
+			if collision_files.has(key): continue                         # выпеченный чанк: рельеф уже нарисован
+			flat_cells[key] = true
+			var ax := float(cx) * CHUNK_SIZE_M; var bx := ax + CHUNK_SIZE_M
+			var az := float(cz) * CHUNK_SIZE_M; var bz := az + CHUNK_SIZE_M
+			var a := Vector3(ax, plateau_y, az); var b := Vector3(bx, plateau_y, az); var c := Vector3(bx, plateau_y, bz); var d := Vector3(ax, plateau_y, bz)
+			for v in [a, c, b, a, d, c]:                                   # лицевой стороной вверх — как у выпеченных чанков
+				fill.set_normal(Vector3.UP); fill.add_vertex(v)
+	fill_mesh = MeshInstance3D.new(); fill_mesh.name = "StaticPlateauFill"
+	fill_mesh.mesh = fill.commit(); fill_mesh.material_override = terrain_material
+	add_child(fill_mesh)
+	print("STATIC plateau fill cells=", flat_cells.size(), " region=", region_rect, " y=", plateau_y)
 
 func _process(dt: float) -> void:
 	if not is_instance_valid(ship): return
@@ -181,6 +224,9 @@ func update_collisions(force: bool) -> void:
 	var wanted_set := wanted
 	var now_ms := Time.get_ticks_msec()
 	for key in wanted_set:
+		if flat_cells.has(key):                                            # ровная клетка плато: коллизия — коробка, ставится мгновенно
+			if not collision_bodies.has(key): _load_flat_collision(key)
+			continue
 		if not collision_files.has(key):
 			if not missing_files_reported.has(key):
 				missing_files_reported[key] = true
@@ -221,6 +267,13 @@ func _load_collision(key: Vector2i) -> void:
 	var elapsed := float(Time.get_ticks_usec() - started) / 1000.0; load_ms_total += elapsed; load_count += 1
 	_emit_event("collision_chunk_load_complete", "%s;ms=%.2f" % [str(key), elapsed])
 
+func _load_flat_collision(key: Vector2i) -> void:                        # коллизия ровной клетки области: коробка с верхом вровень с плато
+	var body := StaticBody3D.new(); body.name = "StaticFlat_%d_%d" % [key.x, key.y]; body.collision_layer = 1; body.collision_mask = 0
+	var shape := BoxShape3D.new(); shape.size = Vector3(CHUNK_SIZE_M, FLAT_THICKNESS, CHUNK_SIZE_M)
+	var collision := CollisionShape3D.new(); collision.shape = shape
+	collision.position = Vector3((float(key.x) + 0.5) * CHUNK_SIZE_M, plateau_y - FLAT_THICKNESS * 0.5, (float(key.y) + 0.5) * CHUNK_SIZE_M)
+	body.add_child(collision); add_child(body); collision_bodies[key] = body
+
 func record_physics_height(y: float, analytic_y: float) -> void:
 	physics_height_delta = y - analytic_y
 	physics_height_samples += 1
@@ -243,7 +296,7 @@ func _log_diagnostics() -> void:
 	var physics_ms := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 	var memory_mb := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
 	var line := "STATIC_STREAM fps=%d process_ms=%.2f physics_ms=%.2f memory_static_mb=%.1f bodies=%d missing_center=%s missing_wanted=%d analytic_agl=%.2f physics_y=%.2f analytic_physics_delta=%.2f loads=%d load_avg_ms=%.2f visual_regions=%d draw_est=%d draw_calls=%d" % [Engine.get_frames_per_second(), process_ms, physics_ms, memory_mb, collision_bodies.size(), str(missing_center), missing_ahead, h, physics_y, physics_height_delta, load_count, load_ms_total / maxf(1.0, float(load_count)), draw_mesh_count, draw_call_estimate, actual_draw_calls]
-	if not collision_files.has(key): line += " NO_EXPORTED_CHUNK_AT_SHIP=" + str(key)
+	if not collision_files.has(key) and not flat_cells.has(key): line += " NO_EXPORTED_CHUNK_AT_SHIP=" + str(key)
 	if missing_center or missing_ahead > 0: push_warning(line)
 	else: print(line)
 

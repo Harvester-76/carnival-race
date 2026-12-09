@@ -97,6 +97,7 @@ const INTRO_SLIDE_T := 10.33       # начало катсцены — слай�
 const INTRO_CUTS := [4.1, 8.11, INTRO_SLIDE_T]   # склейки слайдов (на акцентах вступления): затемнение по 0,15 с с каждой стороны
 var intro_on := false
 var world_env: Environment
+var plateau_plane: MeshInstance3D        # дальнее поле Static: четыре плоскости из материала рельефа за границей прямоугольной области трассы (статичны, без отверстий)
 const FOG_BASE := 0.00003
 var intro_skipped := false
 var intro_seen := false
@@ -512,6 +513,7 @@ var static_track_verified := false
 var static_runtime: StaticTrackRuntime
 var track_storage: TrackStorage
 var static_track_root := ""
+var static_manifest := {}                # манифест установленной Static-выпечки (track.json)
 var active_static_track_id := ""
 var static_track_error := ""
 var track_worker_pid := -1
@@ -967,6 +969,8 @@ var rim_share_max := 0.9                  # …и максимум; 1.0 = вес
 var rim_run_min := 0.22                   # заложение скоса (горизонталь на вертикаль, до множителя 1.5 в _rim_geo): 0.22 ≈ 78° в середине ската — видно и снизу, под крутым углом…
 var rim_run_max := 0.46                   # …0.46 ≈ 65°. Полого нельзя: из каньона кромка видна под 45–60°, и более пологий скос развёрнут от зрителя
 var rim_gate_m := RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0   # ширина скоса на полной силе, м: дальше шум кромки не считается (там уже плато); пересчитывается в _ero_init
+const FAR_EXTENT := 500000.0             # на сколько плоскости дальнего поля уходят за границу области трассы: из любой точки области дальше камеры не видно (far 90 км)
+const FAR_THICK := 400.0                 # толщина коробки коллизии под плоскостью дальнего поля и под ровными клетками плато (верх — вровень с плато)
 var gem_recess_m := 45.0                 # на сколько радужные жилы утоплены в стенку по горизонтали, м (0 = выключено)
 const GEM_RECESS_SOFT := 0.5             # вход и выход утопления занимают эту долю высоты жилы (до 50 м): круче — и сетка сыпет «травинками»
 const GEM_RECESS_MAX_DD := 14.0          # но не шире четверти уступа (ед. dd): на узких участках выемка занимает всю его ширину и сыплет «травинками»
@@ -1221,10 +1225,12 @@ func _ready() -> void:
 	static_track_verified = false
 	static_track_error = ""
 	static_track_root = ""
+	static_manifest = {}
 	if static_mode:
 		var selected_track: Dictionary = track_storage.installed_track()
 		if bool(selected_track.get("ok", false)):
 			static_track_root = String(selected_track["root"])
+			static_manifest = selected_track.get("manifest", {})             # манифест выпечки: его границы задают прямоугольную область рельефа
 			static_track_verified = true
 		else:
 			static_unavailable = true
@@ -1296,13 +1302,14 @@ func _ready() -> void:
 		static_runtime.name = "StaticTrackRuntime"
 		add_child(static_runtime)
 		var presentation_started := Time.get_ticks_usec()
-		if static_runtime.load_presentation(terr_mat, static_track_root):
+		if static_runtime.load_presentation(terr_mat, static_track_root, static_manifest):
 			presentation_load_ms = float(Time.get_ticks_usec() - presentation_started) / 1000.0
 		else:
 			static_unavailable = true
 			static_track_error = "Не удалось загрузить подготовленную Static-трассу. Попробуйте распаковать её заново."
 			static_mode = false
 			static_runtime.queue_free(); static_runtime = null
+	if static_mode and static_runtime != null: _build_far_field(_region_rect())   # Static: за прямоугольной областью выпечки — плоскости дальнего поля
 	await _lt(0.10, "Ваш корабль")
 	var ship_started := Time.get_ticks_usec()
 	_build_ship()
@@ -1719,7 +1726,43 @@ func _build_world() -> void:
 	sky_controller.bind_sun_light(sun)
 	terr_mat = TERRAIN_MATERIAL_FACTORY.create_material(TERRAIN_LAYER_STACK)
 	terr_mat.set_shader_parameter("sun_direction_world", sun.global_basis.z.normalized())     # тени от карнизов пластов в шейдере считают от направления солнца
-	# бесконечное плато вокруг каньона (следует за кораблём)
+
+func _region_rect() -> Rect2:                                             # прямоугольная область рельефа Static: охват трассы, срезок и тупиков + запас; за ней — плоскости дальнего поля
+	if static_runtime != null and static_runtime.region_rect.has_area(): return static_runtime.region_rect   # границы своей выпечки
+	var polylines: Array = [trk_pts]
+	for branch in branches: polylines.append((branch as Dictionary)["pts"])
+	for spur in spurs: polylines.append((spur as Dictionary)["pts"])
+	return track_storage.EXPORT_JOB.region_bounds(polylines, track_storage.EXPORT_JOB.ROUTE_PAD)
+
+func _build_far_field(region: Rect2) -> void:                             # за границей области трассы — четыре плоскости до бесконечности (статичные, без отверстий, вровень с плато)
+	# Только Static: его рельеф не зависит от корабля. Область плоскости никогда не пересекают: внутри неё выпеченные чанки плюс ровные
+	# клетки плато (StaticTrackRuntime). Рельеф дальше INFL от трассы, срезок и тупиков — ровное плато на PLATEAU_Y, а запас области
+	# (ROUTE_PAD) больше INFL, поэтому на границе области стык незаметен. Текстура в мировых координатах (трипланарный шейдер).
+	# В Generated плоскости не нужны: между краем плиток вокруг корабля и границей области остался бы просвет неба.
+	plateau_plane = MeshInstance3D.new()
+	var far_mesh := SurfaceTool.new(); far_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var far := FAR_EXTENT
+	var x0 := region.position.x; var x1 := region.end.x; var z0 := region.position.y; var z1 := region.end.y
+	var quads := [
+		[Vector2(x1, z0 - far), Vector2(x1 + far, z1 + far)],              # 1: восток
+		[Vector2(x0 - far, z0 - far), Vector2(x0, z1 + far)],              # 2: запад
+		[Vector2(x0, z0 - far), Vector2(x1, z0)],                          # 3: север
+		[Vector2(x0, z1), Vector2(x1, z1 + far)]                           # 4: юг
+	]
+	for quad in quads:
+		var qa: Vector2 = quad[0]; var qb: Vector2 = quad[1]
+		var a := Vector3(qa.x, 0.0, qa.y); var b := Vector3(qb.x, 0.0, qa.y); var c := Vector3(qb.x, 0.0, qb.y); var d := Vector3(qa.x, 0.0, qb.y)
+		for v in [a, c, b, a, d, c]:                                       # лицевой стороной вверх — как у выпеченных чанков
+			far_mesh.set_normal(Vector3.UP); far_mesh.add_vertex(v)        # нормаль вверх — освещение как у плато
+		var body := StaticBody3D.new(); body.name = "FarFieldCollision"; body.collision_layer = 1; body.collision_mask = 0
+		var shape := BoxShape3D.new(); shape.size = Vector3(qb.x - qa.x, FAR_THICK, qb.y - qa.y)
+		var collision := CollisionShape3D.new(); collision.shape = shape
+		collision.position = Vector3((qa.x + qb.x) * 0.5, PLATEAU_Y - FAR_THICK * 0.5, (qa.y + qb.y) * 0.5)
+		body.add_child(collision); add_child(body)
+	plateau_plane.mesh = far_mesh.commit(); plateau_plane.material_override = terr_mat
+	plateau_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plateau_plane.position = Vector3(0.0, PLATEAU_Y, 0.0)
+	add_child(plateau_plane)
 
 func _gen_tile(key: Vector3i) -> void:
 	# считается в потоке: вершины/нормали/индексы плитки рельефа 1000x1000 м (lod 0: шаг ~31 м, lod 1: ~62 м, lod 2: ~125 м)
