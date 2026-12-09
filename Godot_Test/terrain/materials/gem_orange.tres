@@ -8,3 +8,4 @@ heightmap_enabled = true
 heightmap_texture = ExtResource("1_height")
 roughness = 0.5
 metallic_specular = 0.3
+uv1_scale = Vector3(0.00033, 0.00033, 0.00033)

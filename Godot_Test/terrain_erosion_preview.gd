@@ -1,7 +1,7 @@
 extends SceneTree
 # Превью рельефа без запуска игры:
 #   godot --path . --windowed --resolution 240x135 --script res://terrain_erosion_preview.gd -- out=/tmp/terrain_preview
-# Аргументы: spots=40,150,300 (км)  modes=before,erosion,tiers,both  eros=0.2:1,0.2:0.5 (сила:нелинейность — эрозия без ярусов)  tiers=2:41:28,3:20:28 (ступени:ширина:полка)
+# Аргументы: spots=40,150,300 (км)  modes=before,erosion,tiers,both  beds=0|1  rim=0|1  gemrecess=0|1  stack=<путь>  eros=0.2:1,0.2:0.5 (сила:нелинейность — эрозия без ярусов)  tiers=2:41:28,3:20:28 (ступени:ширина:полка)
 # Строит трассу, генерирует тайлы вокруг точек маршрута и снимает их с материалом terrain.
 const MAIN := preload("res://main.gd")
 const MAT_FACTORY := preload("res://terrain/terrain_material_factory.gd")
@@ -116,14 +116,17 @@ func _run() -> void:
 	cam.far = 80000.0
 	cam.fov = 70.0
 	_root.add_child(cam)
-	var stack: TerrainLayerStack = LAYER_STACK.duplicate(true)
+	var stack_res: Resource = load(_arg("stack", "res://terrain/canyon_terrain_stack.tres"))     # stack=<path>: другой стек слоёв (для «до»)
+	var stack: TerrainLayerStack = stack_res.duplicate(true)
 	if _arg("beds", "1") == "0":                                             # beds=0: пласты (полосы эрозии в шейдере) выключены
 		stack.bed_edge_strength = 0.0; stack.bed_darkening = 0.0; stack.bed_shadow = 0.0
 	var mat: ShaderMaterial = MAT_FACTORY.create_material(stack)
 	var track := MAIN.new() as Node3D
 	track.set("track_seed", SEED)
 	track.set("gen_len_km", LENGTH_KM)
+	if _arg("gemrecess", "1") == "0": track.set("gem_recess_m", 0.0)        # gemrecess=0: радужные жилы не утоплены (для «до»); читается при сборке трассы
 	track.call("_build_track")
+	if _arg("rim", "1") == "0": track.set("rim_round", 0.0)                 # rim=0: кромка верхнего обрыва без скругления (для «до»)
 	print("track built, ero_seed=", track.get("ero_seed"))
 
 	# варианты: (метка, эрозия, ярусы, steps, cliff, bench); -1 = брать из main.gd
@@ -172,6 +175,14 @@ func _run() -> void:
 			mi0.visible = true
 			_cam(p3, t3, n3, p3 - n3 * side * 150.0 + Vector3.UP * 2900.0, wall + Vector3.UP * 3400.0)                 # анфас
 			await _shot("%s/%s_wall.png" % [out, tag])
+			var dw_top := _wall_offset(track, p, nrm, side, 4600.0)                                           # верхний обрыв и кромка
+			var wall_top := p3 + n3 * side * dw_top
+			_cam(p3, t3, n3, p3 + n3 * side * (dw_top - 2600.0) + Vector3.UP * 5350.0, wall_top + n3 * side * 250.0 + Vector3.UP * 5480.0)
+			await _shot("%s/%s_top.png" % [out, tag])
+			_cam(p3, t3, n3, wall_top - n3 * side * 1900.0 + Vector3.UP * 2500.0, wall_top + n3 * side * 500.0 + Vector3.UP * 5300.0)   # сверху на кромку
+			await _shot("%s/%s_above.png" % [out, tag])
+			_cam(p3, t3, n3, p3 + n3 * side * maxf(dw_top - 3000.0, 300.0) + Vector3.UP * 2600.0, wall_top - n3 * side * 400.0 + Vector3.UP * 4600.0)   # как игрок: снизу, из каньона
+			await _shot("%s/%s_player.png" % [out, tag])
 			_cam(p3, t3, n3, wall + n3 * side * 1500.0 - t3 * 5200.0 + Vector3.UP * 8600.0, wall + t3 * 1200.0 + Vector3.UP * 3500.0)   # с кромки
 			await _shot("%s/%s_rim.png" % [out, tag])
 			mi0.visible = false
