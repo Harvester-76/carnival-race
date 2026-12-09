@@ -93,23 +93,123 @@ var music: Node
 const INTRO_T := 27.465            # момент старта кораблей в треке Retribution (вступление: 0–21 с катсцена, 21–27.465 с отсчёт)
 const INTRO_CUT := 21.0
 const INTRO_SKIP_LEFT := 3.0       # пропуск катсцены перематывает на момент, когда в обратном отсчёте горит «3» (за 3 с до старта)
+const INTRO_SLIDE_T := 10.33       # начало катсцены — слайдшоу из видов каньона (0…10.33 с трека); дальше общий план решётки со схемой трассы, с 13.757 с — пролёты как раньше
+const INTRO_CUTS := [4.1, 8.11, INTRO_SLIDE_T]   # склейки слайдов (на акцентах вступления): затемнение по 0,15 с с каждой стороны
 var intro_on := false
 var world_env: Environment
 const FOG_BASE := 0.00003
 var intro_skipped := false
 var intro_seen := false
+var intro_late: Array = []         # опоздавшие: на общем плане въезжают в свои места сетки [{i, slot, from, t0, dur}]
+var intro_slide_geo := {}          # геометрия слайдов (кромка стенки, центр решётки): считается один раз за катсцену
+var intro_fade: ColorRect
 func skip_intro() -> void:                                                  # пропуск катсцены: музыка перематывается на момент, когда в отсчёте «3»
 	intro_skipped = true
 	music.seek_intro(INTRO_T - INTRO_SKIP_LEFT); cam_snap = true; intro_picks = []
+	_intro_late_reset()
+	if intro_fade != null: intro_fade.visible = false
 	if Input.is_action_just_pressed("assist"): assist = not assist         # A на геймпаде — и пропуск, и стабилизация: нажатие не должно выключать стабилизацию
 	if world_env != null: world_env.fog_density = FOG_BASE
 var cam_snap := false
 func in_cutscene() -> bool: return intro_on and start_t > INTRO_T - INTRO_CUT
 func intro_t() -> float: return INTRO_T - start_t if in_cutscene() else 99.0
+func intro_sliding() -> bool: return in_cutscene() and INTRO_T - start_t < INTRO_SLIDE_T     # идут кадры каньона (заголовки соперников скрыты)
+func intro_map_t() -> float:                                                  # секунды с начала общего плана решётки (по ним живёт схема трассы); вне катсцены 99
+	return (INTRO_T - start_t) - INTRO_SLIDE_T if in_cutscene() else 99.0
 func music_ok() -> bool: return not (evo_mode or test_mode or shot_mode or soak or not (ui_shot == "" or ui_shot == "intro"))
 func begin_intro() -> void:
 	if music == null or not music_ok(): start_t = 4.0; return
 	assist = true; start_t = INTRO_T; intro_on = true; cam_snap = true; music.play_intro(); intro_skipped = false; intro_seen = false
+	intro_slide_geo = {}
+	_intro_late_place()
+
+func _intro_late_place() -> void:                                           # опоздавшие (каждый четвёртый бот): до своего вылета скрыты, чтобы не «стоять» в воздухе нигде в кадрах
+	intro_late.clear()
+	if bots.is_empty(): return
+	var tp0: Array = _track_at(0.0)
+	var f := Vector3(tp0[1].x, 0.0, tp0[1].y); var r := Vector3(-f.z, 0.0, f.x)   # направление гонки и вправо от него
+	var k := 0
+	for i in bots.size():
+		if i % 4 != 1: continue
+		var rb: RigidBody3D = (bots[i] as Dictionary)["rb"]
+		var slot := rb.global_transform                                    # все уже расставлены по местам
+		var side := -1.0 if k % 2 == 0 else 1.0
+		var fp: Vector3 = slot.origin + r * (150.0 * side) - f * 1100.0 + Vector3.UP * 280.0   # старт подлёта: позади решётки, выше, вбок
+		fp.y = maxf(fp.y, height(fp.x, fp.z) + 150.0)
+		var ctrl: Vector3 = slot.origin + Vector3.UP * 340.0 - f * 300.0 + r * (140.0 * side)   # контрольная точка дуги: сверху-сзади, со смещением к своему борту
+		intro_late.append({"i": i, "slot": slot, "from": fp, "ctrl": ctrl, "side": side, "t0": 8.3 + 0.4 * float(k), "dur": 2.5})   # вылет ещё на слайде снижения (8.3…9.1 с), прибытие 10.8…11.6 с — медленно, до схемы и пролётов
+		rb.global_transform = Transform3D(Basis.from_euler(Vector3(0.0, 0.17 * side, 0.12 * side)), fp)
+		rb.linear_velocity = Vector3.ZERO; rb.angular_velocity = Vector3.ZERO
+		rb.visible = false                                                 # пока не вылетел — его нигде не видно
+		k += 1
+
+func _intro_late_step(u: float) -> void:                                    # подлёт опоздавших: дуга над решёткой (Безье), торможение с задиранием носа и креном, докатка к боевой ориентации
+	for it in intro_late:
+		var b: Dictionary = bots[int(it["i"])]; var rb: RigidBody3D = b["rb"]
+		var t := clampf((u - float(it["t0"])) / float(it["dur"]), 0.0, 1.0)
+		rb.visible = t > 0.0
+		if t <= 0.0: continue
+		var slot: Transform3D = it["slot"]
+		var k := 1.0 - pow(1.0 - t, 1.8)                                    # разгон и длинное торможение: в середине путь почти линейный, края мягкие
+		var p0: Vector3 = it["from"]; var pc: Vector3 = it["ctrl"]; var p2: Vector3 = slot.origin
+		var a0 := p0.lerp(pc, k); var a1 := pc.lerp(p2, k)
+		var pos := a0.lerp(a1, k)                                           # квадратичная Безье: кривая вместо прямой
+		var d1 := a1 - a0                                                   # касательная = направление полёта
+		if d1.length() < 1.0: d1 = -slot.basis.z
+		var side: float = it["side"]
+		var bank := side * 0.22 * sin(PI * minf(t * 1.15, 1.0))             # крен по дуге, выпрямляется у места
+		var brake := clampf((t - 0.3) / 0.7, 0.0, 1.0)
+		var pitch := 0.2 * sin(PI * brake)                                  # нос задирается при торможении и опускается при постановке
+		var q := Quaternion(Basis.looking_at(d1.normalized(), Vector3.UP)) * Quaternion(Basis.from_euler(Vector3(pitch, 0.0, bank)))
+		q = q.slerp(slot.basis.get_rotation_quaternion(), clampf((t - 0.75) / 0.25, 0.0, 1.0))   # последняя четверть — докатка к ориентации в строю
+		rb.global_transform = Transform3D(Basis(q), pos)
+		b["thr"] = 1.0 if t < 0.75 else 0.0                                 # ореолы форсажа на разгоне, гаснут перед постановкой
+
+func _intro_late_reset() -> void:                                           # пропуск катсцены: опоздавшие мгновенно на местах
+	for it in intro_late:
+		var b: Dictionary = bots[int(it["i"])]; var rb: RigidBody3D = b["rb"]
+		rb.global_transform = it["slot"]; rb.linear_velocity = Vector3.ZERO; rb.angular_velocity = Vector3.ZERO
+		rb.visible = true; b["thr"] = 0.0
+	intro_late.clear()
+
+func _intro_late_dists() -> Array:                                          # (снимки вступления) сколько метров осталось опоздавшим до своих мест
+	var out: Array = []
+	for it in intro_late:
+		var rb: RigidBody3D = (bots[int(it["i"])] as Dictionary)["rb"]
+		out.append(snappedf(rb.global_position.distance_to((it["slot"] as Transform3D).origin), 1.0))
+	return out
+
+func _intro_fade_node() -> ColorRect:                                       # чёрная вуаль склеек слайдов: выше 3D (слой 5), ниже интерфейса (слой 10)
+	if intro_fade == null:
+		var cl := CanvasLayer.new(); cl.layer = 5; add_child(cl)
+		intro_fade = ColorRect.new(); intro_fade.color = Color.BLACK; intro_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+		intro_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE; intro_fade.visible = false
+		cl.add_child(intro_fade)
+	return intro_fade
+
+func _intro_fade_step() -> void:                                            # вуаль: плавное проявление в начале и постепенные затемнение/осветление на склейках — камера в это время не останавливается
+	if intro_fade == null and not in_cutscene(): return
+	var fr := _intro_fade_node()
+	if intro_skipped or not in_cutscene():
+		fr.visible = false; return
+	var u := INTRO_T - start_t
+	var a := 1.0 - smoothstep(0.0, 0.5, u)                                   # проявление из чёрного за полсекунды
+	for c in INTRO_CUTS: a = maxf(a, smoothstep(0.35, 0.0, absf(u - float(c))))   # склейка: плавный провал в чёрный 0,7 с, вершина точно на склейке
+	fr.visible = a > 0.001; fr.color.a = a
+
+func _grid_center() -> Vector3:                                             # центр решётки по местам в сетке, а не по текущим позициям (опоздавшие ещё подлетают)
+	var c := player_start
+	for b in bots: c += (b["grid"] as Vector3) if b.has("grid") else (b["rb"] as RigidBody3D).global_position
+	return c / float(bots.size() + 1)
+
+func _rim_dist(tp: Array) -> float:                                         # расстояние от оси трассы до кромки стенки справа по ходу
+	var right := Vector3(-tp[1].y, 0.0, tp[1].x)
+	var d := 100.0
+	while d < 9000.0:
+		var q: Vector3 = Vector3(tp[0].x, 0.0, tp[0].y) + right * d
+		if height(q.x, q.z) >= 5490.0: break
+		d += 25.0
+	return d
 var shot_k := 0
 var ui_shot := ""
 var tour_bot := 1
@@ -2003,7 +2103,7 @@ func _spawn_bots() -> void:                                                  # �
 		add_child(rb)
 		rb.global_transform = Transform3D(Basis.IDENTITY, _grid_pos(slot, cols))
 		var gg := _bot_genes(i)
-		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()]})
+		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()]})
 
 func _bot_genes(i: int) -> Dictionary:
 	var lst: Array = []
@@ -3590,6 +3690,7 @@ func _sync_time_scale() -> void:
 	Engine.time_scale = 0.0 if (tech_open or menu_open or (ui != null and ui.blocking())) else 1.0
 
 func _process(dt: float) -> void:
+	_intro_fade_step()                                                         # вуаль склеек слайдов вступления
 	if Engine.get_process_frames() == 400 and "reloadtest" in OS.get_cmdline_user_args() and not Engine.has_meta("rt_done"):          # проверка перезапуска с экраном загрузки
 		Engine.set_meta("rt_done", true); reload_title = "Возврат в главное меню"; _reset()
 	if "reloadtest" in OS.get_cmdline_user_args() and Engine.has_meta("rt_done") and Engine.get_process_frames() == 1500:
@@ -3644,8 +3745,11 @@ func _process(dt: float) -> void:
 		if ui_shot == "intro":                                                     # проверка вступления: отсчёт от позиции трека, кадры катсцены
 			if pf == 20: AudioServer.set_bus_mute(0, true); ui._start_race()
 			if pf == 700 and OS.get_cmdline_user_args().has("skiptest"): skip_intro()
-			if pf >= 20 and pf % 120 == 0: print("INTRO pf=", pf, " start_t=", snappedf(start_t, 0.001), " pos=", snappedf(music.intro_pos(), 0.001), " racing=", racing, " cut=", in_cutscene(), " y=", int(ship.global_position.y), " v=", int(ship.linear_velocity.length()))
-			for tt in [[1.0, "a"], [3.0, "b"], [5.0, "c"], [10.0, "d"], [14.4, "e"], [15.8, "f"], [17.2, "g"], [18.5, "h"], [20.3, "i"], [23.0, "j"], [26.5, "k"]]:
+			for a in OS.get_cmdline_user_args():                                # skipat=N — пропуск катсцены на кадре N (проверка пропуска во время слайдов)
+				if a.begins_with("skipat=") and pf == int(a.substr(7)): skip_intro(); print("INTRO skip at pf=", pf, " u=", snappedf(intro_t(), 0.01))
+			if pf % 120 == 60 and intro_skipped and not racing: print("INTRO after-skip pf=", pf, " start_t=", snappedf(start_t, 0.001), " cut=", in_cutscene(), " fade_visible=", intro_fade != null and intro_fade.visible, " late_left=", intro_late.size(), " markers=", ui.marker_root.visible)
+			if pf >= 20 and pf % 120 == 0: print("INTRO pf=", pf, " start_t=", snappedf(start_t, 0.001), " pos=", snappedf(music.intro_pos(), 0.001), " racing=", racing, " cut=", in_cutscene(), " y=", int(ship.global_position.y), " v=", int(ship.linear_velocity.length()), " late_to_slot=", _intro_late_dists())
+			for tt in [[0.6, "p1"], [2.2, "p2"], [3.9, "p3"], [4.0, "x1"], [4.45, "x2"], [5.2, "p4"], [7.4, "p5"], [8.0, "x3"], [8.45, "x4"], [9.0, "p6"], [10.2, "p7"], [10.9, "m1"], [11.7, "m2"], [12.6, "m3"], [13.4, "m4"], [13.9, "m5"], [1.0, "a"], [3.0, "b"], [5.0, "c"], [10.0, "d"], [14.4, "e"], [15.8, "f"], [17.2, "g"], [18.5, "h"], [20.3, "i"], [23.0, "j"], [26.5, "k"]]:
 				if intro_on and absf(INTRO_T - start_t - float(tt[0])) < 0.012 and not FileAccess.file_exists("/private/tmp/intro_%s.png" % tt[1]): get_viewport().get_texture().get_image().save_png("/private/tmp/intro_%s.png" % tt[1])
 			if racing and pf > 100: print("INTRO racing at pf=", pf); get_tree().quit()
 		if ui_shot == "padlog":                                                     # снимает сырые оси и итоговые команды вращения при ручном управлении
@@ -3774,8 +3878,9 @@ func _process(dt: float) -> void:
 		interior_vis = not interior_vis; _apply_interior()
 	if start_t > 0.0:
 		var ip: float = music.intro_pos() if intro_on else -1.0
-		if ip >= 0.0: start_t = maxf(INTRO_T - ip, 0.0)               # отсчёт привязан к позиции трека: рифф ровно в момент старта
+		if ip >= 0.0: start_t = maxf(INTRO_T - ip, 0.0)                   # отсчёт привязан к позиции трека: рифф ровно в момент старта
 		else: start_t -= dt
+		if intro_on and not intro_late.is_empty() and in_cutscene(): _intro_late_step(INTRO_T - start_t)   # опоздавшие подъезжают к местам на общем плане
 		if intro_on and not intro_skipped and not intro_seen and start_t <= INTRO_T - INTRO_CUT: intro_seen = true; ui.cutscene_seen()
 		if start_t <= 0.0:
 			racing = true
@@ -3843,20 +3948,21 @@ var cam_dolly_fov_weight := 0.0
 
 var intro_picks: Array = []
 var intro_u := 99.0
-func _intro_cam(u: float) -> void:                                          # u = секунды от начала трека: 0–7 общий план трассы, 7–13.75 облёт решётки, 13.75–21 быстрые пролёты у случайных кораблей, в конце наш
+func _intro_cam(u: float) -> void:                                          # u = секунды от начала трека: 0–10.33 виды каньона, до 13.757 общий план решётки (последний слайд, со схемой трассы), 13.757–19.2 быстрые пролёты у случайных кораблей, в конце наш
 	var o := ship.global_position
-	var c := o
-	for b in bots: c += (b["rb"] as RigidBody3D).global_position
-	c /= float(bots.size() + 1)
+	var c := _grid_center()
 	var f := -ship.global_transform.basis.z; f.y = 0.0; f = f.normalized()
 	var r := f.cross(Vector3.UP).normalized() * -1.0
 	if intro_picks.size() < 4:
 		intro_picks = range(bots.size()); intro_picks.shuffle()
 	var pos: Vector3; var look := c; var fov := 70.0
 	intro_u = u
-	if u < 13.757:
-		var t := u / 13.757; var a := lerpf(0.5, 1.9, t)
-		pos = c + (r * sin(a) - f * cos(a)) * lerpf(330.0, 230.0, t) + Vector3.UP * lerpf(60.0, 35.0, t)
+	if u < INTRO_SLIDE_T:
+		_intro_slide(u); return
+	elif u < 13.757:                                                         # последний слайд — общий план решётки сзади-слева (видна вся шеренга и сопла), равномерный наезд; опоздавшие подъезжают сзади
+		var t := clampf((u - INTRO_SLIDE_T) / (13.757 - INTRO_SLIDE_T), 0.0, 1.0)   # без smoothstep: камера не замирает у склейки
+		var a := lerpf(2.45, 2.85, t)
+		pos = c + (r * sin(a) - f * cos(a)) * lerpf(470.0, 400.0, t) + Vector3.UP * lerpf(100.0, 75.0, t)
 	elif u < 19.2:                                                           # 4 коротких пролёта рядом со случайными кораблями
 		var k := mini(int((u - 13.757) / 1.36), 3); var t := fmod(u - 13.757, 1.36) / 1.36
 		var tb := (bots[int(intro_picks[k]) % bots.size()]["rb"] as RigidBody3D).global_position
@@ -3877,6 +3983,36 @@ func _intro_cam(u: float) -> void:                                          # u 
 	pos.y = maxf(pos.y, height(pos.x, pos.z) + 15.0)
 	cam.global_transform = Transform3D(Basis.IDENTITY, pos).looking_at(look, Vector3.UP)
 	cam.fov = fov
+
+func _intro_slide_setup() -> void:                                          # геометрия слайдов: расстояния до кромки в двух местах и точка прицела на гребне
+	var p0: Array = _track_at(0.0)
+	var pc: Array = _track_at(5900.0); var pc2: Array = _track_at(7400.0)
+	var pf: Array = _track_at(11400.0); var rightf := Vector3(-pf[1].y, 0.0, pf[1].x)   # точка прицела на гребне в 4–5,5 км впереди камеры
+	intro_slide_geo = {"f": Vector3(p0[1].x, 0.0, p0[1].y), "rim_d": _rim_dist(pc), "rim_d2": _rim_dist(pc2), "rim_far": Vector3(pf[0].x, 5500.0, pf[0].y) + rightf * _rim_dist(pf)}
+
+func _intro_slide(u: float) -> void:                                        # слайдшоу: камеры едут без остановок (движение линейное, склейка гаснет в чёрном), решётки в первых кадрах нет
+	if intro_slide_geo.is_empty(): _intro_slide_setup()
+	var grid := _grid_center()
+	var pos: Vector3; var look: Vector3
+	if u < 4.1:                                                              # панорама: над осью в 6–7 км от старта, плывём вперёд по ходу гонки и смотрим вдоль каньона — старт за спиной
+		var t := clampf(u / 4.1, 0.0, 1.0)
+		var p: Array = _track_at(lerpf(6000.0, 6800.0, t))
+		var lp: Array = _track_at(lerpf(11600.0, 12400.0, t))
+		pos = Vector3(p[0].x, 4400.0, p[0].y)
+		look = Vector3(lp[0].x, 2600.0, lp[0].y)
+	elif u < 8.11:                                                           # кромка и небо: у стенки на четверти расстояния до гребня, чуть ниже кромки, взгляд вдоль гребня вперёд
+		var t := clampf((u - 4.1) / 4.01, 0.0, 1.0)
+		var p: Array = _track_at(lerpf(7000.0, 7800.0, t))
+		pos = Vector3(p[0].x, 5050.0, p[0].y) + Vector3(-p[1].y, 0.0, p[1].x) * (0.25 * float(intro_slide_geo["rim_d2"]))
+		look = intro_slide_geo["rim_far"]
+	else:                                                                    # снижение к решётке: с 3 км до 0,9 км, 3000 → 2050 м, взгляд на центр решётки
+		var t := clampf((u - 8.11) / (INTRO_SLIDE_T - 8.11), 0.0, 1.0)
+		var p: Array = _track_at(lerpf(3000.0, 900.0, t))
+		pos = Vector3(p[0].x, lerpf(3000.0, 2050.0, t), p[0].y)
+		look = grid + Vector3(0.0, 50.0, 0.0)
+	pos.y = maxf(pos.y, height(pos.x, pos.z) + 15.0)
+	cam.global_transform = Transform3D(Basis.IDENTITY, pos).looking_at(look, Vector3.UP)
+	cam.fov = 70.0
 
 func _track_stats(dt: float) -> void:                                       # учёт заезда для достижений
 	if not racing or p_fin or p_dsq or start_t > 0.0 or ui == null or ui.state != "hud" or evo_mode or test_mode or soak: return

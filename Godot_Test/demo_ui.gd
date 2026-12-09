@@ -196,21 +196,21 @@ func _map_setup() -> void:
 func _ovp(p: Vector2) -> Vector2:
 	return ov_off + (p - map_b.position) * ov_sc
 
-func _draw_ov() -> void:                                                    # заставка: общий план всей трассы, маршрут прорисовывается от старта к финишу
-	var u: float = main.intro_t(); var c := ov_ctl
-	var a := 1.0 - smoothstep(5.8, 7.0, u)
-	if a <= 0.0: return
+func _draw_ov() -> void:                                                    # схема трассы над общим планом решётки (последний слайд вступления): маршрут прорисовывается от старта к финишу за 1,2 с и быстро уходит
+	var u: float = main.intro_map_t(); var c := ov_ctl
+	var a := (1.0 - smoothstep(1.5, 1.9, u)) * smoothstep(0.0, 0.25, u)
+	if a <= 0.0 or u < 0.0: return
 	if map_b.size == Vector2.ZERO: _map_setup()
-	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.02, 0.012, 0.008, 0.66 * a))
+	c.draw_rect(Rect2(Vector2.ZERO, c.size), Color(0.02, 0.012, 0.008, 0.5 * a))
 	var area := Rect2(c.size.x * 0.07, c.size.y * 0.17, c.size.x * 0.86, c.size.y * 0.68)
 	ov_sc = minf(area.size.x / maxf(map_b.size.x, 1.0), area.size.y / maxf(map_b.size.y, 1.0))
 	ov_off = area.position + (area.size - map_b.size * ov_sc) * 0.5
-	var rev := smoothstep(0.0, 1.0, clampf(u / 4.6, 0.0, 1.0))
+	var rev := smoothstep(0.0, 1.0, clampf(u / 1.2, 0.0, 1.0))
 	var n: int = int(main.trk_pts.size() * rev)
 	var pts := PackedVector2Array()
 	for i in range(0, n, 3): pts.append(_ovp(main.trk_pts[i]))
 	if pts.size() > 1: c.draw_polyline(pts, Color(0.97, 0.88, 0.68, a), 5.0, true)
-	var ba := clampf((u - 3.2) / 1.4, 0.0, 1.0) * a
+	var ba := clampf((u - 0.7) / 0.5, 0.0, 1.0) * a
 	if ba > 0.0:
 		for br in main.branches:
 			var bp := PackedVector2Array(); for p in (br["pts"] as PackedVector2Array): bp.append(_ovp(p))
@@ -1349,8 +1349,8 @@ func _update_results() -> void:
 	skin.res["ach"] = fin_info.get("ach", [])
 
 # ---------- Маркеры соперников: подписи одного размера независимо от расстояния ----------
-func _update_markers() -> void:                                                # подписи соперников рисует hud_widgets.gd (слой marker_root)
-	marker_root.visible = state in ["hud", "pause", "results"] and main.cam != null
+func _update_markers() -> void:                                                # подписи соперников рисует hud_widgets.gd (слой marker_root); на кадрах каньона в начале катсцены скрыты
+	marker_root.visible = state in ["hud", "pause", "results"] and main.cam != null and not main.intro_sliding()
 
 # ---------- Каждый кадр ----------
 func _process(_dt: float) -> void:
@@ -1369,7 +1369,8 @@ func _process(_dt: float) -> void:
 	# обратный отсчёт
 	if state in ["hud", "pause"]: hud_root.visible = not main.in_cutscene()
 	lbl_skip.visible = state == "hud" and main.in_cutscene()
-	ov_ctl.visible = state == "hud" and main.intro_t() < 7.0
+	var mt: float = main.intro_map_t()                                      # схема трассы — только на слайде решётки, после кадров каньона
+	ov_ctl.visible = state == "hud" and mt >= 0.0 and mt < 2.2
 	if ov_ctl.visible: ov_ctl.queue_redraw()
 	var cnt: int = int(ceil(main.start_t)) if main.start_t > 0.0 and main.start_t <= 6.0 and state == "hud" else 0
 	if cnt > 0:
