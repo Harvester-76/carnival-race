@@ -858,10 +858,27 @@ var tier_bench_w := 28.0                   # ширина полки между 
 var ero_seed := 17
 var ero_sms := PackedInt64Array()          # перемешанные каналы шума для октав эрозии (считаются один раз)
 var tier_e := PackedFloat64Array()         # на каждый обрыв: начало/конец ступени 1, 2 и 3 (ед. dd, без ex)
+var rim_round := 1.6                     # скос кромки верхнего обрыва (только основная трасса): 0 = ровный обрыв, 1 = как есть, больше = скос на большей части трассы; меняется вдоль трассы детерминированным шумом
+const RIM_CELL_M := 2600.0               # скругление меняется вдоль трассы двумя масштабами шума, м: участок…
+const RIM_CELL2_M := 750.0               # …и более мелкие «волны»
+const RIM_TIER_H_M := 230.0 * 5500.0 / 700.0   # высота верхнего обрыва, м
+var rim_share_min := 0.3                  # какая доля высоты обрыва приходится на скос: минимум (там, где шум слаб)…
+var rim_share_max := 0.9                  # …и максимум; 1.0 = весь верхний обрыв — скос. Было 0.15…0.6 — кромка «маловата»
+var rim_run_min := 0.22                   # заложение скоса (горизонталь на вертикаль, до множителя 1.5 в _rim_geo): 0.22 ≈ 78° в середине ската — видно и снизу, под крутым углом…
+var rim_run_max := 0.46                   # …0.46 ≈ 65°. Полого нельзя: из каньона кромка видна под 45–60°, и более пологий скос развёрнут от зрителя
+var rim_gate_m := RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0   # ширина скоса на полной силе, м: дальше шум кромки не считается (там уже плато); пересчитывается в _ero_init
+var gem_recess_m := 45.0                 # на сколько радужные жилы утоплены в стенку по горизонтали, м (0 = выключено)
+const GEM_RECESS_SOFT := 0.5             # вход и выход утопления занимают эту долю высоты жилы (до 50 м): круче — и сетка сыпет «травинками»
+const GEM_RECESS_MAX_DD := 14.0          # но не шире четверти уступа (ед. dd): на узких участках выемка занимает всю его ширину и сыплет «травинками»
+var ero_rim_sms := PackedInt64Array()     # каналы шума для скоса кромки (две октавы)
+var gem_bands := PackedFloat64Array()    # радужные жилы из стека слоёв: начало, конец (м), глубина утопления и высота плавного входа
 
 func _ero_init() -> void:                                                    # зависит только от track_seed: вызывается до ветки кэша трассы
 	ero_seed = (track_seed * EROSION_SEED_MUL + EROSION_SEED_ADD) & 0xFFFFFFFF
 	ero_sms = TERRAIN_NOISE.octave_seeds(ero_seed, 2)
+	ero_rim_sms = TERRAIN_NOISE.octave_seeds(ero_seed, 4).slice(2)
+	rim_gate_m = RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0
+	gem_bands = _gem_ranges()
 	var st := maxi(tier_steps, 1)
 	tier_e.resize(TIER_START.size() * st * 2)
 	for k in TIER_START.size():
@@ -871,6 +888,43 @@ func _ero_init() -> void:                                                    # �
 			cur += tier_cliff_w
 			tier_e[k * st * 2 + i * 2 + 1] = cur
 			if i < st - 1: cur += tier_bench_w * (0.75 + 0.5 * TERRAIN_NOISE.hash1(k * 8 + i, ero_seed))    # твёрдые и мягкие слои чередуются
+
+func _gem_ranges() -> PackedFloat64Array:                                   # радужные жилы из стека слоёв: подряд идущие слои без текстуры — одна жила
+	var out := PackedFloat64Array()
+	if TERRAIN_LAYER_STACK == null: return out
+	var y: float = TERRAIN_LAYER_STACK.base_height_m
+	var open_from := -1.0
+	for stratum in TERRAIN_LAYER_STACK.strata:
+		var gem: bool = stratum == null or stratum.material == null or stratum.material.albedo_texture == null
+		if gem:
+			if open_from < 0.0: open_from = y
+		elif open_from >= 0.0:
+			out.append_array(PackedFloat64Array([open_from, y, gem_recess_m, minf(50.0, GEM_RECESS_SOFT * (y - open_from))])); open_from = -1.0
+		y += maxf(stratum.thickness_m, 0.01) if stratum != null else 0.01
+	if open_from >= 0.0: out.append_array(PackedFloat64Array([open_from, y, gem_recess_m, minf(50.0, GEM_RECESS_SOFT * (y - open_from))]))
+	return out
+
+func _rim_geo(rim_n: float, m_per_dd: float) -> Vector2:                      # скос у кромки верхнего обрыва: (ширина, перекрытие с отвесной частью), ед. dd
+	var w := RIM_TIER_H_M * lerpf(rim_share_min, rim_share_max, rim_n) * lerpf(rim_run_min, rim_run_max, rim_n) * 1.5 / maxf(m_per_dd, 0.01)
+	return Vector2(w, minf(0.5 * TIER_OLD_W[2], 0.4 * w))
+
+func _rim_noise(sv: float) -> float:                                          # сила скоса у кромки верхнего обрыва 0..1: два масштаба детерминированного шума вдоль трассы
+	if rim_round <= 0.0: return 0.0                                         # ровный обрыв
+	var n := 0.65 * TERRAIN_NOISE.value2m(sv, 0.5, RIM_CELL_M, ero_rim_sms[0]) + 0.35 * TERRAIN_NOISE.value2m(sv, 0.5, RIM_CELL2_M, ero_rim_sms[1])
+	n = clampf(0.5 + 0.5 * n * rim_round, 0.0, 1.0)
+	return n * n
+
+func _tier_top(dd: float, ex: float, rim_n: float, m_per_dd: float) -> float:   # верхний обрыв: отвесная часть и скос у кромки (крутой, чтобы его было видно снизу)
+	var a := TIER_START[2] + ex
+	var b := a + TIER_OLD_W[2]
+	if rim_n <= 0.0: return smoothstep(a, b, dd)
+	var geo := _rim_geo(rim_n, m_per_dd)
+	var share := lerpf(rim_share_min, rim_share_max, rim_n)
+	# скос начинается раньше, чем заканчивается отвесная часть, — иначе на стыке обе кривые имеют нулевой наклон и выходит полка
+	return (1.0 - share) * smoothstep(a, b, dd) + share * smoothstep(b - geo.y, b - geo.y + geo.x, dd)
+
+func _profile(dd: float, ex: float, rim_n: float, m_per_dd: float) -> float:  # профиль склонов без русла и мелкого шума, в единицах hs (700 = плато)
+	return 140.0 * smoothstep(60.0, 300.0, dd) + 160.0 * _tier(dd, 0, ex) + 170.0 * _tier(dd, 1, ex) + 230.0 * _tier_top(dd, ex, rim_n, m_per_dd)
 
 func _erosion(x: float, z: float, dd: float) -> float:                       # множитель сдвига стенки: >0 вглубь (промоины), <0 наружу (бутаны)
 	if dd <= EROSION_GATE0 or dd >= EROSION_MAX_DD: return 0.0
@@ -924,14 +978,27 @@ func _h_at(x: float, z: float, q3: Vector3) -> float:
 		pw *= (1.0 + 0.2 * sin(sv * 0.0021 + float(spr["ph"])) + 0.1 * sin(sv * 0.0057 + 2.0 * float(spr["ph"]))) * (1.0 + 0.6 * smoothstep(sl * 0.55, sl * 0.9, spd))     # к концу тупик расширяется в чашу
 	elif q3.z >= 0.5: pw *= 1.0 + 0.2 * sin(sv * 0.0021 + float((branches[int(q3.z) - 1] as Dictionary).get("ph", 0.0))) + 0.1 * sin(sv * 0.0057 + 2.0 * float((branches[int(q3.z) - 1] as Dictionary).get("ph", 0.0)))     # ширина расщелины плавает по длине среза
 	var ds := minf(sv, trk_len - sv)                                     # расстояние до линии старта вдоль трассы
-	var startw := 1.0 + 0.9 * exp(-(ds / 2200.0) * (ds / 2200.0))        # на старте каньон шире
-	var dd: float = q.x / (WIDTH_SCALE * startw * _wk(sv) * pw) * (1.0 + 0.22 * sin(sv * 0.00045 + 0.5) + 0.12 * sin(sv * 0.0013))
+	var startw := 1.0 + 1.3 * exp(-(ds / 2800.0) * (ds / 2800.0))        # у стартовой линии каньон намного шире — «площадка» перед линией: разгон и подлёт опоздавших
+	var base := WIDTH_SCALE * startw * _wk(sv) * pw                    # метров на единицу dd (без покачивания ширины)
+	var wob := 1.0 + 0.22 * sin(sv * 0.00045 + 0.5) + 0.12 * sin(sv * 0.0013)
+	var dd: float = q.x / base * wob
 	var dde := (dd * (1.0 + _erosion(x, z, dd))) if erosion_on else dd     # эрозия сдвигает стенку по горизонтали — обрыв уходит целиком; русло и столбы в тупиках остаются на dd
-	var hs := PLATEAU_Y / 700.0
 	var ex := _shelf_extra(sv)                                           # на сколько расширен второй ярус (в тех же единицах dd); русло и первая стенка прежние
-	var h := hs * (140.0 * smoothstep(60.0, 300.0, dde) + 160.0 * _tier(dde, 0, ex) + 170.0 * _tier(dde, 1, ex) + 230.0 * _tier(dde, 2, ex))
+	var rim_n := 0.0                                                    # скос кромки — только на основной трассе (срезки и тупики оставляем прежними) и только на самом верхнем обрыве
+	if q3.z < 0.5 and dde > TIER_START[2] - 1.0 and dde < TIER_START[2] + TIER_OLD_W[2] + rim_gate_m * wob / base: rim_n = _rim_noise(sv)
+	var h := _profile(dde, ex, rim_n, base / wob) * (PLATEAU_Y / 700.0)
+	# радужные жилы утоплены в стенку: в их диапазоне высот та же высота достигается дальше от оси — стенка в жиле отступает
+	if gem_recess_m > 0.0 and not gem_bands.is_empty() and h > gem_bands[0] - 50.0 and h < gem_bands[gem_bands.size() - 3] + 50.0:
+		var rec := 0.0
+		var i := 0
+		while i < gem_bands.size():
+			var soft: float = gem_bands[i + 3]
+			rec += gem_bands[i + 2] * smoothstep(gem_bands[i] - soft, gem_bands[i] + soft, h) * (1.0 - smoothstep(gem_bands[i + 1] - soft, gem_bands[i + 1] + soft, h))
+			i += 4
+		if rec > 0.0: h = _profile(dde - minf(rec * wob / base, GEM_RECESS_MAX_DD), ex, rim_n, base / wob) * (PLATEAU_Y / 700.0)
 	h -= 12.0 * exp(-(dde / 22.0) * (dde / 22.0))
-	var rim := ((tier_e[tier_e.size() - 1] if tiers_on and not tier_e.is_empty() else TIER_START[2] + TIER_OLD_W[2]) + ex)     # верхняя кромка последнего обрыва
+	var rim_geo := _rim_geo(rim_n, base / wob)
+	var rim := (tier_e[tier_e.size() - 1] if tiers_on and not tier_e.is_empty() else TIER_START[2] + TIER_OLD_W[2] - rim_geo.y + rim_geo.x) + ex     # верхняя кромка последнего обрыва
 	var fade := 1.0 - smoothstep(rim - 30.0, rim + 30.0, dde)
 	var nz := sin(x * 0.071 + z * 0.053) * sin(z * 0.067 - x * 0.031) + 0.5 * sin(x * 0.19 + z * 0.13) + 0.6 * sin((x + z) * 0.013)
 	h += nz * 6.0 * fade
