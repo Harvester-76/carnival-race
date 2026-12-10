@@ -3754,10 +3754,11 @@ func set_smoke_quality(value: int) -> void:
 	_save_cfg()
 
 # Лимит глобального бюджета реалистичного дыма. Повреждённые моторы могут оставлять постоянные эмиттеры.
-const REALISTIC_SMOKE_MAX_EMITTERS := 3
-const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 400
+const REALISTIC_SMOKE_MAX_PLAYER_EMITTERS := 3
+const REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS := 1
+const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 180
 
-func _realistic_smoke_emitter_count() -> int:
+func _realistic_smoke_emitter_count(player_source: bool) -> int:
 	var count := 0
 	for i in range(smoke_emitters.size() - 1, -1, -1):
 		var entry: Dictionary = smoke_emitters[i]
@@ -3765,7 +3766,8 @@ func _realistic_smoke_emitter_count() -> int:
 		if not is_instance_valid(particles):
 			smoke_emitters.remove_at(i)
 			continue
-		count += 1
+		if bool(entry.get("player_source", false)) == player_source:
+			count += 1
 	return count
 
 # Дым и искры из места, где был мотор, и из задней стороны оторвавшегося мотора.
@@ -3775,7 +3777,9 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 	var aabb := AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
 	var smoke: GPUParticles3D = null
 	var smoke_quality := clampi(int(cfg.get("smoke_quality", SMOKE_QUALITY_SIMPLE)), SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
-	var allow_realistic_smoke := smoke_quality != SMOKE_QUALITY_REALISTIC or _realistic_smoke_emitter_count() < REALISTIC_SMOKE_MAX_EMITTERS
+	var is_player_smoke := parent == ship
+	var smoke_budget := REALISTIC_SMOKE_MAX_PLAYER_EMITTERS if is_player_smoke else REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS
+	var allow_realistic_smoke := smoke_quality != SMOKE_QUALITY_REALISTIC or _realistic_smoke_emitter_count(is_player_smoke) < smoke_budget
 	if smoke_quality != SMOKE_QUALITY_OFF and allow_realistic_smoke:
 		# --- дым: клубы расширяются, закручиваются и постепенно рассеиваются ---
 		smoke = GPUParticles3D.new()
@@ -3805,7 +3809,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		sm.no_depth_test = false
 		var qs := QuadMesh.new()
 		# Более крупный билборд помогает видеть дым от передних моторов, которые дальше от chase-камеры.
-		qs.size = Vector2(1, 1) if smoke_quality == SMOKE_QUALITY_SIMPLE else Vector2(2.0, 1.45)
+		qs.size = Vector2(1, 1) if smoke_quality == SMOKE_QUALITY_SIMPLE else Vector2(3.2, 2.3)
 		qs.material = sm
 		if smoke_quality == SMOKE_QUALITY_SIMPLE:
 			# Исходный режим: параметры оставлены без изменений для прямого сравнения.
@@ -3831,10 +3835,10 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 			pm.initial_velocity_max = 2.8
 			pm.damping_min = 0.8
 			pm.damping_max = 1.5
-			pm.scale_min = 15.0
-			pm.scale_max = 23.0
-			pm.scale_curve = _curve_tex([[0.0, 0.55], [0.12, 1.0], [0.58, 1.95], [1.0, 2.7]])
-			pm.color_ramp = _grad_tex([0.0, 0.025, 0.28, 0.68, 1.0], [Color(0.018, 0.018, 0.019, 0.0), Color(0.025, 0.025, 0.027, 1.0), Color(0.055, 0.053, 0.052, 0.98), Color(0.13, 0.125, 0.12, 0.72), Color(0.28, 0.26, 0.24, 0.0)])
+			pm.scale_min = 22.0
+			pm.scale_max = 32.0
+			pm.scale_curve = _curve_tex([[0.0, 0.72], [0.12, 1.15], [0.58, 2.0], [1.0, 2.65]])
+			pm.color_ramp = _grad_tex([0.0, 0.018, 0.24, 0.68, 1.0], [Color(0.012, 0.012, 0.013, 0.0), Color(0.018, 0.018, 0.02, 1.0), Color(0.035, 0.034, 0.033, 1.0), Color(0.09, 0.088, 0.085, 0.82), Color(0.22, 0.21, 0.20, 0.0)])
 			pm.turbulence_enabled = true
 			pm.turbulence_noise_strength = 4.4
 			pm.turbulence_noise_scale = 1.55
@@ -3890,7 +3894,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		parent.add_child(smoke)
 		smoke.emitting = true
 		if smoke_quality == SMOKE_QUALITY_REALISTIC:
-			smoke_emitters.append({"particles": smoke})
+			smoke_emitters.append({"particles": smoke, "player_source": is_player_smoke})
 	if with_sparks:
 		parent.add_child(sparks)
 		sparks.emitting = true
