@@ -12,6 +12,7 @@ const UNLOAD_RADIUS_M := 7000.0
 const PREFETCH_SECONDS := 2.5
 const MAX_LOAD_PER_TICK := 3
 const UPDATE_INTERVAL := 0.15
+const MAX_PARSE_TASKS := 6               # незавершённых задач разбора одновременно (каждая держит в памяти ~0,3 МБ граней)
 const FLAT_THICKNESS := 400.0            # толщина коробки коллизии под ровной клеткой плато (верх — вровень с плато)
 
 static func has_export(root := ROOT) -> bool:
@@ -42,6 +43,12 @@ var collision_queue: Array[Vector2i] = []
 var update_elapsed := 0.0
 var load_ms_total := 0.0
 var load_count := 0
+# Разбор чанков — в потоке (как генерация тайлов Generated в main.gd): задача читает PLY и строит массив граней, главное окно только применяет
+var chunk_mutex := Mutex.new()
+var parse_results := {}                  # ключ -> PackedVector3Array граней, готовых к применению
+var parse_failed := {}                   # ключ -> true: файл не прочитался (сообщается один раз)
+var parse_tasks := {}                    # ключ -> id задачи WorkerThreadPool
+var worst_frame_ms := 0.0                # худший кадр за последнюю секунду — в STATIC_STREAM
 var missing_center := false
 var missing_ahead := 0
 var last_diag_ms := 0
@@ -65,6 +72,7 @@ func configure(p_ship: RigidBody3D, p_material: Material) -> void:
 	ship = p_ship
 	terrain_material = p_material
 	update_collisions(true)
+	_drain_parses_sync()                                               # на экране загрузки ждать разборы и применить сразу, как раньше
 	set_process(true)
 	call_deferred("_log_diagnostics")
 	print("STATIC runtime configured ship=", ship.name, " collision_loaded=", collision_bodies.size())
@@ -121,6 +129,8 @@ func _build_plateau_fill() -> void:                                     # ров
 
 func _process(dt: float) -> void:
 	if not is_instance_valid(ship): return
+	worst_frame_ms = maxf(worst_frame_ms, dt * 1000.0)
+	_apply_ready_chunks(1)                                                     # готовый разбор — не больше одного в кадр: Jolt строит форму в главном потоке
 	update_elapsed += dt
 	if update_elapsed >= UPDATE_INTERVAL:
 		update_elapsed = 0.0
@@ -240,32 +250,98 @@ func update_collisions(force: bool) -> void:
 			pending_warned[key] = true
 			_emit_event("collision_chunk_delayed", "%s;wait_ms=%d" % [str(key), now_ms - int(pending_since[key])])
 	var budget := mini(9, collision_queue.size()) if force else mini(MAX_LOAD_PER_TICK, collision_queue.size())
-	for i in budget: _load_collision(collision_queue[i])
+	for i in budget: _dispatch_parse(collision_queue[i])                       # разбор — в WorkerThreadPool, применение — по кадру в _process
 	for key in collision_bodies.keys():
 		if _point_rect_distance(pos, Rect2(Vector2(key) * CHUNK_SIZE_M, Vector2.ONE * CHUNK_SIZE_M)) > UNLOAD_RADIUS_M and not wanted.has(key):
 			(collision_bodies[key] as Node).queue_free(); collision_bodies.erase(key)
 	var center_key := Vector2i(floori(pos.x / CHUNK_SIZE_M), floori(pos.y / CHUNK_SIZE_M))
-	missing_center = collision_files.has(center_key) and not collision_bodies.has(center_key)
+	missing_center = collision_files.has(center_key) and not collision_bodies.has(center_key) and not _in_flight(center_key)
 	missing_ahead = 0
 	for key in wanted:
-		if collision_files.has(key) and not collision_bodies.has(key): missing_ahead += 1
+		if collision_files.has(key) and not collision_bodies.has(key) and not _in_flight(key): missing_ahead += 1
 
-func _load_collision(key: Vector2i) -> void:
-	var started := Time.get_ticks_usec()
+func _in_flight(key: Vector2i) -> bool:                                     # чанк уже разбирается, разобран или безнадёжно не читается
+	chunk_mutex.lock()
+	var busy: bool = parse_tasks.has(key) or parse_results.has(key) or parse_failed.has(key)
+	chunk_mutex.unlock()
+	return busy
+
+func _dispatch_parse(key: Vector2i) -> void:                                # очередь: разбор файла — задача WorkerThreadPool (только данные, без узлов и PhysicsServer)
+	if _in_flight(key): return
 	_emit_event("collision_chunk_load_start", str(key))
+	var id := WorkerThreadPool.add_task(_parse_chunk.bind(key))
+	if id < 0:                                                                 # потоков не досталось: разобрать здесь же, как раньше
+		_parse_chunk(key)
+		return
+	parse_tasks[key] = id
+
+func _parse_chunk(key: Vector2i) -> void:                                   # ВЫПОЛНЯЕТСЯ В ПОТОКЕ: только чтение файла и упаковка массивов
 	var chunk := _read_ply(collision_files[key], true)
 	if chunk.is_empty():
+		chunk_mutex.lock(); parse_failed[key] = true; chunk_mutex.unlock()
+		return
+	var verts: PackedVector3Array = chunk["v"]
+	var idx: PackedInt32Array = chunk["i"]
+	var faces := PackedVector3Array(); faces.resize(idx.size())                # «суп» граней для ConcavePolygonShape3D.set_faces
+	for t in range(0, idx.size(), 3):
+		faces[t] = verts[idx[t]]
+		faces[t + 1] = verts[idx[t + 2]]                                       # навивка разворачивается (как _orient_indices_for_godot: b и c меняются местами)
+		faces[t + 2] = verts[idx[t + 1]]
+	chunk_mutex.lock(); parse_results[key] = faces; chunk_mutex.unlock()
+
+func _apply_ready_chunks(max_count: int) -> int:                            # главное окно: применить готовые разборы, ближайшие первыми
+	_reap_done_tasks()
+	chunk_mutex.lock()
+	var failed: Array = parse_failed.keys(); parse_failed.clear()
+	var ready: Array = parse_results.keys()
+	chunk_mutex.unlock()
+	for key in failed:
 		push_error("Static collision chunk failed: " + str(key))
 		_emit_event("collision_chunk_load_failed", str(key))
-		return
-	var arrays: Array = []; arrays.resize(Mesh.ARRAY_MAX); arrays[Mesh.ARRAY_VERTEX] = chunk["v"]; arrays[Mesh.ARRAY_NORMAL] = chunk["n"]; arrays[Mesh.ARRAY_INDEX] = _orient_indices_for_godot(chunk["i"])
-	var mesh := ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var shape := mesh.create_trimesh_shape()
-	shape.backface_collision = true
+		pending_since.erase(key); pending_warned.erase(key)
+	var applied := 0
+	if ready.size() > 0 and max_count > 0 and is_instance_valid(ship):
+		var pos := Vector2(ship.global_position.x, ship.global_position.z)
+		ready.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+			return _chunk_center(a).distance_squared_to(pos) < _chunk_center(b).distance_squared_to(pos))
+		for key in ready:
+			if applied >= max_count: break
+			chunk_mutex.lock(); var faces: PackedVector3Array = parse_results[key]; parse_results.erase(key); chunk_mutex.unlock()
+			_apply_collision(key, faces)
+			applied += 1
+	return applied
+
+func _reap_done_tasks() -> void:                                            # собрать завершённые задачи (результат уже записан до возврата задачи)
+	chunk_mutex.lock()
+	var done: Array = []
+	for key in parse_tasks.keys():
+		if parse_results.has(key) or parse_failed.has(key): done.append(key)
+	chunk_mutex.unlock()
+	for key in done:
+		WorkerThreadPool.wait_for_task_completion(parse_tasks[key])            # задача завершена: возврат мгновенный
+		parse_tasks.erase(key)
+
+func _drain_parses_sync() -> void:                                          # на экране загрузки: дождаться всех разборов и применить сразу
+	for guard in 300:
+		_reap_done_tasks()
+		chunk_mutex.lock()
+		var left: int = parse_tasks.size() + parse_results.size()
+		chunk_mutex.unlock()
+		if left == 0: break
+		if parse_tasks.size() > 0:                                             # довести задачи до конца (wait блокирует до завершения)
+			for key in (parse_tasks.keys() as Array):
+				WorkerThreadPool.wait_for_task_completion(parse_tasks[key])
+				parse_tasks.erase(key)
+		_apply_ready_chunks(99)
+
+func _apply_collision(key: Vector2i, faces: PackedVector3Array) -> void:   # главное окно: форма в Jolt и узел в дерево
+	var started := Time.get_ticks_usec()
+	var shape := ConcavePolygonShape3D.new(); shape.set_faces(faces); shape.backface_collision = true
 	var body := StaticBody3D.new(); body.name = "StaticCollision_%d_%d" % [key.x, key.y]; body.collision_layer = 1; body.collision_mask = 0
 	var collision := CollisionShape3D.new(); collision.shape = shape; body.add_child(collision); add_child(body); collision_bodies[key] = body
 	var elapsed := float(Time.get_ticks_usec() - started) / 1000.0; load_ms_total += elapsed; load_count += 1
 	_emit_event("collision_chunk_load_complete", "%s;ms=%.2f" % [str(key), elapsed])
+	pending_since.erase(key); pending_warned.erase(key)
 
 func _load_flat_collision(key: Vector2i) -> void:                        # коллизия ровной клетки области: коробка с верхом вровень с плато
 	var body := StaticBody3D.new(); body.name = "StaticFlat_%d_%d" % [key.x, key.y]; body.collision_layer = 1; body.collision_mask = 0
@@ -295,7 +371,11 @@ func _log_diagnostics() -> void:
 	var process_ms := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	var physics_ms := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 	var memory_mb := Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
-	var line := "STATIC_STREAM fps=%d process_ms=%.2f physics_ms=%.2f memory_static_mb=%.1f bodies=%d missing_center=%s missing_wanted=%d analytic_agl=%.2f physics_y=%.2f analytic_physics_delta=%.2f loads=%d load_avg_ms=%.2f visual_regions=%d draw_est=%d draw_calls=%d" % [Engine.get_frames_per_second(), process_ms, physics_ms, memory_mb, collision_bodies.size(), str(missing_center), missing_ahead, h, physics_y, physics_height_delta, load_count, load_ms_total / maxf(1.0, float(load_count)), draw_mesh_count, draw_call_estimate, actual_draw_calls]
+	chunk_mutex.lock()
+	var parsing: int = parse_tasks.size() + parse_results.size()
+	chunk_mutex.unlock()
+	var line := "STATIC_STREAM fps=%d process_ms=%.2f physics_ms=%.2f memory_static_mb=%.1f bodies=%d missing_center=%s missing_wanted=%d analytic_agl=%.2f physics_y=%.2f analytic_physics_delta=%.2f loads=%d load_avg_ms=%.2f visual_regions=%d draw_est=%d draw_calls=%d parses=%d worst_frame_ms=%.1f" % [Engine.get_frames_per_second(), process_ms, physics_ms, memory_mb, collision_bodies.size(), str(missing_center), missing_ahead, h, physics_y, physics_height_delta, load_count, load_ms_total / maxf(1.0, float(load_count)), draw_mesh_count, draw_call_estimate, actual_draw_calls, parsing, worst_frame_ms]
+	worst_frame_ms = 0.0
 	if not collision_files.has(key) and not flat_cells.has(key): line += " NO_EXPORTED_CHUNK_AT_SHIP=" + str(key)
 	if missing_center or missing_ahead > 0: push_warning(line)
 	else: print(line)
@@ -316,14 +396,26 @@ func _read_ply(path: String, _collision: bool) -> Dictionary:
 		elif line.begins_with("element face "): nf = int(line.get_slice(" ", 2))
 		elif line == "end_header": header_done = true; break
 	if not header_done or nv <= 0 or nf <= 0: file.close(); return {}
+	# вершины: 24 байта (6 float) одним буфером, без 66 тысяч одиночных чтений
+	var vbytes := nv * 24
+	var vb := file.get_buffer(vbytes)
+	if vb.size() < vbytes: file.close(); return {}
+	var f32 := vb.to_float32_array()
 	var verts := PackedVector3Array(); verts.resize(nv); var normals := PackedVector3Array(); normals.resize(nv)
 	for i in nv:
-		verts[i] = Vector3(file.get_float(), file.get_float(), file.get_float())
-		normals[i] = Vector3(file.get_float(), file.get_float(), file.get_float())
+		var o := i * 6
+		verts[i] = Vector3(f32[o], f32[o + 1], f32[o + 2])
+		normals[i] = Vector3(f32[o + 3], f32[o + 4], f32[o + 5])
+	# грани: count uint8 + три uint32 на грань
+	var fbytes := nf * 13
+	var fb := file.get_buffer(fbytes)
+	if fb.size() < fbytes: file.close(); return {}
 	var indices := PackedInt32Array(); indices.resize(nf * 3)
+	var o := 0
 	for i in nf:
-		if file.get_8() != 3: file.close(); return {}
-		indices[i * 3] = int(file.get_32()); indices[i * 3 + 1] = int(file.get_32()); indices[i * 3 + 2] = int(file.get_32())
+		if fb[o] != 3: file.close(); return {}
+		indices[i * 3] = fb.decode_u32(o + 1); indices[i * 3 + 1] = fb.decode_u32(o + 5); indices[i * 3 + 2] = fb.decode_u32(o + 9)
+		o += 13
 	file.close()
 	return {"v": verts, "n": normals, "i": indices}
 
@@ -343,5 +435,9 @@ func _point_rect_distance(p: Vector2, rect: Rect2) -> float:
 func _chunk_center(key: Vector2i) -> Vector2:
 	return (Vector2(key) + Vector2.ONE * 0.5) * CHUNK_SIZE_M
 
-func _exit_tree() -> void:
-	pass
+func _exit_tree() -> void:                                                  # перезагрузка сцены: задачи разбора обязаны закончить писать до освобождения узла
+	set_process(false)
+	for key in (parse_tasks.keys() as Array):
+		WorkerThreadPool.wait_for_task_completion(parse_tasks[key])
+	parse_tasks.clear()
+	chunk_mutex.lock(); parse_results.clear(); parse_failed.clear(); chunk_mutex.unlock()
