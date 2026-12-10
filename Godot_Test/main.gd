@@ -3753,14 +3753,30 @@ func set_smoke_quality(value: int) -> void:
 				node.queue_free()
 	_save_cfg()
 
+# Лимит глобального бюджета реалистичного дыма. Повреждённые моторы могут оставлять постоянные эмиттеры.
+const REALISTIC_SMOKE_MAX_EMITTERS := 3
+const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 400
+
+func _realistic_smoke_emitter_count() -> int:
+	var count := 0
+	for i in range(smoke_emitters.size() - 1, -1, -1):
+		var entry: Dictionary = smoke_emitters[i]
+		var particles = entry.get("particles")
+		if not is_instance_valid(particles):
+			smoke_emitters.remove_at(i)
+			continue
+		count += 1
+	return count
+
 # Дым и искры из места, где был мотор, и из задней стороны оторвавшегося мотора.
-# Упрощённый режим сохраняет прежние параметры; реалистичный повышает пространственную плотность шлейфа с ростом скорости.
+# Упрощённый режим сохраняет прежние параметры; реалистичный ограничен общим бюджетом частиц.
 func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: float = 1.0, with_sparks: bool = true) -> void:
 	if evo_mode: return
 	var aabb := AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
 	var smoke: GPUParticles3D = null
 	var smoke_quality := clampi(int(cfg.get("smoke_quality", SMOKE_QUALITY_SIMPLE)), SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
-	if smoke_quality != SMOKE_QUALITY_OFF:
+	var allow_realistic_smoke := smoke_quality != SMOKE_QUALITY_REALISTIC or _realistic_smoke_emitter_count() < REALISTIC_SMOKE_MAX_EMITTERS
+	if smoke_quality != SMOKE_QUALITY_OFF and allow_realistic_smoke:
 		# --- дым: клубы расширяются, закручиваются и постепенно рассеиваются ---
 		smoke = GPUParticles3D.new()
 		var pm := ParticleProcessMaterial.new()
@@ -3827,8 +3843,9 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 			pm.turbulence_influence_max = 0.32
 			# Длиннее шлейф: дым живёт дольше, но растёт вместе с ним и требуемая эмиссия.
 			smoke.lifetime = 7.5
-			# Начальное значение уточняется каждый кадр по текущей скорости RigidBody3D.
-			smoke.amount = 240
+			# Фиксированный размер пула: не меняем GPU-ресурс каждый кадр.
+			# Глобальный лимит эмиттеров ограничивает суммарную нагрузку.
+			smoke.amount = REALISTIC_SMOKE_PARTICLES_PER_EMITTER
 		smoke.add_to_group("smoke_fx")
 		smoke.process_material = pm
 		smoke.draw_pass_1 = qs
@@ -3873,7 +3890,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		parent.add_child(smoke)
 		smoke.emitting = true
 		if smoke_quality == SMOKE_QUALITY_REALISTIC:
-			smoke_emitters.append({"particles": smoke, "source": parent})
+			smoke_emitters.append({"particles": smoke})
 	if with_sparks:
 		parent.add_child(sparks)
 		sparks.emitting = true
@@ -3970,26 +3987,8 @@ func _set_physics_frozen(frozen: bool) -> void:
 	PhysicsServer3D.set_active(not frozen)
 
 func _update_smoke_emitters() -> void:
-	for i in range(smoke_emitters.size() - 1, -1, -1):
-		var entry: Dictionary = smoke_emitters[i]
-		var particles = entry.get("particles")
-		var source = entry.get("source")
-		if not is_instance_valid(particles) or not is_instance_valid(source):
-			smoke_emitters.remove_at(i)
-			continue
-		if not (particles as GPUParticles3D).emitting:
-			continue
-		var speed := 0.0
-		if source is RigidBody3D:
-			speed = (source as RigidBody3D).linear_velocity.length()
-		elif source == ship and ship != null:
-			speed = ship.linear_velocity.length()
-		# amount/lifetime задаёт временную частоту. Для реалистичного режима держим шаг около 6 м,
-		# чтобы клубы перекрывались даже на высокой скорости. Лимит защищает GPU от неограниченного роста.
-		var target_amount := clampi(int(ceil(maxf(120.0, speed * 7.5 / 6.0))), 120, 2200)
-		var current := (particles as GPUParticles3D).amount
-		if abs(target_amount - current) >= 8:
-			(particles as GPUParticles3D).amount = target_amount
+	# Только очистка реестра. Параметры GPU-эмиттеров не меняются каждый кадр.
+	_realistic_smoke_emitter_count()
 
 func _process(dt: float) -> void:
 	_update_smoke_emitters()
