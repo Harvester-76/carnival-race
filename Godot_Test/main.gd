@@ -3755,7 +3755,7 @@ func set_smoke_quality(value: int) -> void:
 
 # Лимит глобального бюджета реалистичного дыма. Повреждённые моторы могут оставлять постоянные эмиттеры.
 const REALISTIC_SMOKE_MAX_PLAYER_EMITTERS := 3
-const REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS := 1
+const REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS := 2
 const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 180
 
 func _realistic_smoke_emitter_count(player_source: bool = true) -> int:
@@ -3770,6 +3770,45 @@ func _realistic_smoke_emitter_count(player_source: bool = true) -> int:
 			count += 1
 	return count
 
+func _retire_realistic_smoke_emitter(entry: Dictionary) -> void:
+	var particles = entry.get("particles")
+	if not is_instance_valid(particles): return
+	particles.emitting = false
+	var old_particles := particles as GPUParticles3D
+	get_tree().create_timer(5.5).timeout.connect(func():
+		if is_instance_valid(old_particles): old_particles.queue_free())
+
+func _realistic_smoke_candidate_wins(player_source: bool, parent: Node3D, pos: Vector3) -> bool:
+	var budget := REALISTIC_SMOKE_MAX_PLAYER_EMITTERS if player_source else REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS
+	if _realistic_smoke_emitter_count(player_source) < budget: return true
+	var candidate_time := Time.get_ticks_msec()
+	var candidate_position := parent.to_global(pos)
+	var worst_index := -1
+	var worst_score := -INF
+	for i in range(smoke_emitters.size()):
+		var entry: Dictionary = smoke_emitters[i]
+		if bool(entry.get("player_source", false)) != player_source: continue
+		var score := 0.0
+		if player_source:
+			# Чем старее повреждение, тем раньше оно уступает слот новому.
+			score = -float(entry.get("created_ms", 0))
+			if score > worst_score:
+				worst_score = score
+				worst_index = i
+		else:
+			var source_position: Vector3 = entry.get("source_position", Vector3.ZERO)
+			var camera_position := cam.global_position if is_instance_valid(cam) else (ship.global_position if is_instance_valid(ship) else Vector3.ZERO)
+			score = source_position.distance_squared_to(camera_position)
+			if score > worst_score:
+				worst_score = score
+				worst_index = i
+	if worst_index < 0: return false
+	var candidate_score := -float(candidate_time) if player_source else candidate_position.distance_squared_to(cam.global_position if is_instance_valid(cam) else ship.global_position)
+	if candidate_score >= worst_score: return false
+	_retire_realistic_smoke_emitter(smoke_emitters[worst_index])
+	smoke_emitters.remove_at(worst_index)
+	return true
+
 # Дым и искры из места, где был мотор, и из задней стороны оторвавшегося мотора.
 # Упрощённый режим сохраняет прежние параметры; реалистичный ограничен общим бюджетом частиц.
 func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: float = 1.0, with_sparks: bool = true) -> void:
@@ -3778,8 +3817,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 	var smoke: GPUParticles3D = null
 	var smoke_quality := clampi(int(cfg.get("smoke_quality", SMOKE_QUALITY_SIMPLE)), SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
 	var is_player_smoke := parent == ship
-	var smoke_budget := REALISTIC_SMOKE_MAX_PLAYER_EMITTERS if is_player_smoke else REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS
-	var allow_realistic_smoke := smoke_quality != SMOKE_QUALITY_REALISTIC or _realistic_smoke_emitter_count(is_player_smoke) < smoke_budget
+	var allow_realistic_smoke := smoke_quality != SMOKE_QUALITY_REALISTIC or _realistic_smoke_candidate_wins(is_player_smoke, parent, pos)
 	if smoke_quality != SMOKE_QUALITY_OFF and allow_realistic_smoke:
 		# --- дым: клубы расширяются, закручиваются и постепенно рассеиваются ---
 		smoke = GPUParticles3D.new()
@@ -3894,7 +3932,12 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		parent.add_child(smoke)
 		smoke.emitting = true
 		if smoke_quality == SMOKE_QUALITY_REALISTIC:
-			smoke_emitters.append({"particles": smoke, "player_source": is_player_smoke})
+			smoke_emitters.append({
+				"particles": smoke,
+				"player_source": is_player_smoke,
+				"source_position": parent.to_global(pos),
+				"created_ms": Time.get_ticks_msec()
+			})
 	if with_sparks:
 		parent.add_child(sparks)
 		sparks.emitting = true
