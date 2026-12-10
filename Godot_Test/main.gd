@@ -3797,6 +3797,9 @@ func _realistic_smoke_candidate_wins(player_source: bool, parent: Node3D, pos: V
 				worst_index = i
 		else:
 			var source_position: Vector3 = entry.get("source_position", Vector3.ZERO)
+			var source_node = entry.get("source_node")
+			if is_instance_valid(source_node):
+				source_position = source_node.to_global(entry.get("source_local_position", Vector3.ZERO))
 			var camera_position := cam.global_position if is_instance_valid(cam) else (ship.global_position if is_instance_valid(ship) else Vector3.ZERO)
 			score = source_position.distance_squared_to(camera_position)
 			if score > worst_score:
@@ -3936,6 +3939,8 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 				"particles": smoke,
 				"player_source": is_player_smoke,
 				"source_position": parent.to_global(pos),
+				"source_node": parent,
+				"source_local_position": pos,
 				"created_ms": Time.get_ticks_msec()
 			})
 	if with_sparks:
