@@ -5,6 +5,10 @@ extends Node3D
 # маневровые (концы крыльев, 4 шт.) дают вектор тяги, который задаёт пилот. Атмосферное сопротивление рассчитывается отдельной физической подсистемой.
 
 const APP_VERSION := "0.1.2"
+const SMOKE_QUALITY_OFF := 0
+const SMOKE_QUALITY_SIMPLE := 1
+const SMOKE_QUALITY_REALISTIC := 2
+const SMOKE_QUALITY_NAMES := ["Выключен", "Упрощённый", "Реалистичный"]
 const STATIC_TRACK_RUNTIME := preload("res://static_track_runtime.gd")
 const PERFORMANCE_DIAGNOSTICS := preload("res://performance_diagnostics.gd")
 const CARNIVAL_ATMOSPHERE := preload("res://physics/carnival_atmosphere.gd")
@@ -515,7 +519,7 @@ const LEVEL_ROLL := [2.5, 1.5, 0.0, 0.0, 0.0]            # самовыравн�
 var prev_lvl := -1
 func _lvl() -> int: return clampi(int(cfg["level"]), 0, 4)
 const DEADZONES := [0.05, 0.08, 0.12, 0.18, 0.25]
-var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true}
+var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE}
 var static_mode := false
 var static_unavailable := false
 var static_track_verified := false
@@ -3194,6 +3198,7 @@ func _load_cfg() -> void:
 	_load_pad(cf if has_cf else null)
 	if not has_cf: return
 	for k in cfg: cfg[k] = cf.get_value("controls", k, cfg[k])
+	cfg["smoke_quality"] = clampi(int(cfg.get("smoke_quality", SMOKE_QUALITY_SIMPLE)), SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
 	if not cf.has_section_key("controls", "track_mode"):
 		cfg["track_mode"] = "STATIC" if String(cfg.get("track_source", "Static")) == "Static" else "GENERATED"
 	if not cf.has_section_key("controls", "track_id"): cfg["track_id"] = ""
@@ -3702,39 +3707,139 @@ func _grad_tex(offs: Array, cols: Array) -> GradientTexture1D:
 	var t := GradientTexture1D.new(); t.gradient = g; return t
 
 # Дым и искры из места, где был мотор, и из задней стороны оторвавшегося мотора (GPU-частицы с турбулентностью)
+func set_smoke_quality(value: int) -> void:
+	cfg["smoke_quality"] = clampi(value, SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
+	if int(cfg["smoke_quality"]) == SMOKE_QUALITY_OFF:
+		for node in get_tree().get_nodes_in_group("smoke_fx"):
+			if node is GPUParticles3D:
+				(node as GPUParticles3D).emitting = false
+				node.queue_free()
+	_save_cfg()
+
+# Дым и искры из места, где был мотор, и из задней стороны оторвавшегося мотора.
+# Упрощённый режим сохраняет прежние параметры; реалистичный повышает пространственную плотность шлейфа с ростом скорости.
 func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: float = 1.0, with_sparks: bool = true) -> void:
 	if evo_mode: return
 	var aabb := AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
-	# --- дым: крупные мягкие клубы, расширяются, закручиваются турбулентностью ---
-	var smoke := GPUParticles3D.new(); var pm := ParticleProcessMaterial.new()
-	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE; pm.emission_sphere_radius = 1.2
-	pm.direction = dir; pm.spread = 20.0; pm.initial_velocity_min = 7.0; pm.initial_velocity_max = 17.0
-	pm.gravity = Vector3(0, 2.5, 0); pm.damping_min = 0.9; pm.damping_max = 1.8
-	pm.scale_min = 5.0; pm.scale_max = 10.0; pm.scale_curve = _curve_tex([[0.0, 0.3], [0.35, 1.0], [1.0, 2.0]])
-	pm.color_ramp = _grad_tex([0.0, 0.1, 0.55, 1.0], [Color(0.04, 0.04, 0.04, 0.0), Color(0.05, 0.05, 0.05, 0.95), Color(0.18, 0.17, 0.16, 0.75), Color(0.38, 0.36, 0.34, 0.0)])
-	pm.angle_min = -180.0; pm.angle_max = 180.0; pm.angular_velocity_min = -22.0; pm.angular_velocity_max = 22.0
-	pm.turbulence_enabled = true; pm.turbulence_noise_strength = 2.2; pm.turbulence_noise_scale = 2.4; pm.turbulence_noise_speed = Vector3(0.0, 0.4, 0.0); pm.turbulence_influence_min = 0.04; pm.turbulence_influence_max = 0.14
-	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; sm.billboard_keep_scale = true; sm.albedo_texture = _smoke_tex(); sm.vertex_color_use_as_albedo = true
-	sm.proximity_fade_enabled = true; sm.proximity_fade_distance = 4.0; sm.no_depth_test = false
-	var qs := QuadMesh.new(); qs.size = Vector2(1, 1); qs.material = sm
-	smoke.process_material = pm; smoke.draw_pass_1 = qs; smoke.amount = maxi(12, int(100.0 * k)); smoke.lifetime = 5.4; smoke.local_coords = false
-	smoke.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH; smoke.visibility_aabb = aabb; smoke.position = pos; smoke.fixed_fps = 0
-	# --- искры: тонкие полоски по вектору скорости ---
-	var sparks := GPUParticles3D.new(); var pm2 := ParticleProcessMaterial.new()
-	pm2.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE; pm2.emission_sphere_radius = 0.6
-	pm2.direction = dir; pm2.spread = 65.0; pm2.initial_velocity_min = 22.0; pm2.initial_velocity_max = 65.0; pm2.gravity = Vector3(0, -14.0, 0)
-	pm2.scale_min = 0.5; pm2.scale_max = 1.0; pm2.particle_flag_align_y = true
+	var smoke: GPUParticles3D = null
+	var smoke_quality := clampi(int(cfg.get("smoke_quality", SMOKE_QUALITY_SIMPLE)), SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
+	if smoke_quality != SMOKE_QUALITY_OFF:
+		# --- дым: клубы расширяются, закручиваются и постепенно рассеиваются ---
+		smoke = GPUParticles3D.new()
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		pm.emission_sphere_radius = 1.2
+		pm.direction = dir
+		pm.spread = 20.0
+		pm.gravity = Vector3(0, 2.5, 0)
+		pm.angle_min = -180.0
+		pm.angle_max = 180.0
+		pm.angular_velocity_min = -22.0
+		pm.angular_velocity_max = 22.0
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		sm.billboard_keep_scale = true
+		sm.albedo_texture = _smoke_tex()
+		sm.vertex_color_use_as_albedo = true
+		sm.proximity_fade_enabled = true
+		sm.proximity_fade_distance = 4.0
+		sm.no_depth_test = false
+		var qs := QuadMesh.new()
+		qs.size = Vector2(1, 1)
+		qs.material = sm
+		if smoke_quality == SMOKE_QUALITY_SIMPLE:
+			# Исходный режим: параметры оставлены без изменений для прямого сравнения.
+			pm.initial_velocity_min = 7.0
+			pm.initial_velocity_max = 17.0
+			pm.damping_min = 0.9
+			pm.damping_max = 1.8
+			pm.scale_min = 5.0
+			pm.scale_max = 10.0
+			pm.scale_curve = _curve_tex([[0.0, 0.3], [0.35, 1.0], [1.0, 2.0]])
+			pm.color_ramp = _grad_tex([0.0, 0.1, 0.55, 1.0], [Color(0.04, 0.04, 0.04, 0.0), Color(0.05, 0.05, 0.05, 0.95), Color(0.18, 0.17, 0.16, 0.75), Color(0.38, 0.36, 0.34, 0.0)])
+			pm.turbulence_enabled = true
+			pm.turbulence_noise_strength = 2.2
+			pm.turbulence_noise_scale = 2.4
+			pm.turbulence_noise_speed = Vector3(0.0, 0.4, 0.0)
+			pm.turbulence_influence_min = 0.04
+			pm.turbulence_influence_max = 0.14
+			smoke.amount = maxi(12, int(100.0 * k))
+			smoke.lifetime = 5.4
+		else:
+			# Реалистичный режим: более тяжёлые, крупные клубы и усиленная неоднородная турбулентность.
+			pm.initial_velocity_min = 4.0
+			pm.initial_velocity_max = 10.0
+			pm.damping_min = 1.1
+			pm.damping_max = 2.0
+			pm.scale_min = 7.0
+			pm.scale_max = 13.0
+			pm.scale_curve = _curve_tex([[0.0, 0.38], [0.22, 1.0], [0.7, 1.9], [1.0, 2.5]])
+			pm.color_ramp = _grad_tex([0.0, 0.06, 0.42, 0.78, 1.0], [Color(0.025, 0.025, 0.026, 0.0), Color(0.035, 0.035, 0.038, 0.98), Color(0.075, 0.073, 0.07, 0.88), Color(0.19, 0.18, 0.17, 0.42), Color(0.34, 0.32, 0.30, 0.0)])
+			pm.turbulence_enabled = true
+			pm.turbulence_noise_strength = 3.8
+			pm.turbulence_noise_scale = 1.8
+			pm.turbulence_noise_speed = Vector3(0.0, 0.65, 0.0)
+			pm.turbulence_influence_min = 0.08
+			pm.turbulence_influence_max = 0.24
+			var emitter_speed := 0.0
+			if parent is RigidBody3D:
+				emitter_speed = (parent as RigidBody3D).linear_velocity.length()
+			elif ship != null:
+				emitter_speed = ship.linear_velocity.length()
+			# GPUParticles эмитит по времени. Увеличиваем пул пропорционально скорости,
+			# чтобы средний интервал между клубами в пространстве не рос вместе со скоростью.
+			var target_amount := int(ceil(maxf(100.0, emitter_speed * 5.4 / 42.0) * k))
+			smoke.amount = clampi(target_amount, 60, 450)
+			smoke.lifetime = 5.4
+		smoke.add_to_group("smoke_fx")
+		smoke.process_material = pm
+		smoke.draw_pass_1 = qs
+		smoke.local_coords = false
+		smoke.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH
+		smoke.visibility_aabb = aabb
+		smoke.position = pos
+		smoke.fixed_fps = 0
+	# --- искры: независимы от режима дыма ---
+	var sparks := GPUParticles3D.new()
+	var pm2 := ParticleProcessMaterial.new()
+	pm2.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm2.emission_sphere_radius = 0.6
+	pm2.direction = dir
+	pm2.spread = 65.0
+	pm2.initial_velocity_min = 22.0
+	pm2.initial_velocity_max = 65.0
+	pm2.gravity = Vector3(0, -14.0, 0)
+	pm2.scale_min = 0.5
+	pm2.scale_max = 1.0
+	pm2.particle_flag_align_y = true
 	pm2.color_ramp = _grad_tex([0.0, 0.35, 1.0], [Color(1.0, 0.95, 0.6, 1.0), Color(1.0, 0.45, 0.1, 0.9), Color(0.4, 0.07, 0.0, 0.0)])
-	var spm := StandardMaterial3D.new(); spm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; spm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; spm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	spm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES; spm.billboard_keep_scale = true; spm.vertex_color_use_as_albedo = true; spm.albedo_texture = _fx_tex()
-	var qp := QuadMesh.new(); qp.size = Vector2(0.18, 1.6); qp.material = spm
-	sparks.process_material = pm2; sparks.draw_pass_1 = qp; sparks.amount = maxi(6, int(30.0 * k)); sparks.lifetime = 0.9; sparks.local_coords = false
-	sparks.visibility_aabb = aabb; sparks.position = pos
-	parent.add_child(smoke)
-	smoke.emitting = true
-	if with_sparks: parent.add_child(sparks); sparks.emitting = true
-	if life_s <= 0.0: return                                                   # life_s = 0: дымит до конца заезда (корабль, потерявший мотор, и «Фрея»)
+	var spm := StandardMaterial3D.new()
+	spm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	spm.billboard_keep_scale = true
+	spm.vertex_color_use_as_albedo = true
+	spm.albedo_texture = _fx_tex()
+	var qp := QuadMesh.new()
+	qp.size = Vector2(0.18, 1.6)
+	qp.material = spm
+	sparks.process_material = pm2
+	sparks.draw_pass_1 = qp
+	sparks.amount = maxi(6, int(30.0 * k))
+	sparks.lifetime = 0.9
+	sparks.local_coords = false
+	sparks.visibility_aabb = aabb
+	sparks.position = pos
+	if smoke != null:
+		parent.add_child(smoke)
+		smoke.emitting = true
+	if with_sparks:
+		parent.add_child(sparks)
+		sparks.emitting = true
+	if life_s <= 0.0: return
 	var tm := get_tree().create_timer(life_s)
 	tm.timeout.connect(func():
 		if is_instance_valid(smoke): smoke.emitting = false
@@ -3742,7 +3847,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		await get_tree().create_timer(5.5).timeout
 		if is_instance_valid(smoke): smoke.queue_free()
 		if is_instance_valid(sparks): sparks.queue_free())
-
+ 
 func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 	if not parts.has(nm): return
 	if ship_sfx != null: ship_sfx.part_lost(nm)
