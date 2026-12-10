@@ -488,7 +488,9 @@ func _page_items() -> Array:
 		"settings":
 			it = [{"t": "Управление", "kind": "action", "a": func(): goto_page("controls")}, {"t": "Звук", "kind": "action", "a": func(): goto_page("sound")}, {"t": "Камера", "kind": "action", "a": func(): goto_page("camera")}, {"t": "Интерфейс", "kind": "action", "d": "Режим HUD, прозрачность панелей, отступ от края экрана и что показывать.", "a": func(): goto_page("interface")}, {"t": "Производительность", "kind": "action", "d": "Кэширование и другие параметры производительности.", "a": func(): goto_page("perf")}, back]
 		"perf":
-			it = [{"t": "Память", "kind": "action", "d": "Кэширование трассы и текстур: быстрее перезагрузка сцены ценой оперативной памяти.", "a": func(): goto_page("perfmem")}, back]
+			var smoke_modes: Array = main.SMOKE_QUALITY_NAMES
+			var smoke_mode := clampi(int(main.cfg.get("smoke_quality", main.SMOKE_QUALITY_SIMPLE)), main.SMOKE_QUALITY_OFF, main.SMOKE_QUALITY_REALISTIC)
+			it = [{"t": "Качество дыма:  ◀ %s ▶" % smoke_modes[smoke_mode], "l": "Качество дыма", "kind": "choice", "val": smoke_modes[smoke_mode], "cw": 300.0, "cfs": 26, "d": "Упрощённый — исходный эффект. Реалистичный — более крупные клубы, выраженная турбулентность и плотность шлейфа, зависящая от скорости. Выключен — дым не создаётся; искры остаются.", "s": func(d): _change_smoke_quality(d), "a": func(): _change_smoke_quality(1), "id": "smoke_quality"}, {"t": "Память", "kind": "action", "d": "Кэширование трассы и текстур: быстрее перезагрузка сцены ценой оперативной памяти.", "a": func(): goto_page("perfmem")}, back]
 		"perfmem":
 			var cache_hint := "Будет использоваться больше оперативной памяти, но карта будет быстрее загружаться при перезапуске."
 			var tc := _bool_item("Кэширование трассы", "track_cache", cache_hint); tc["sub"] = cache_hint
@@ -1117,6 +1119,10 @@ func _step(d: int) -> void:
 		var kd := String(items[sel].get("kind", ""))
 		sfx.play("toggle" if kd == "toggle" else ("tick" if kd == "slider" else "move"))
 		(s as Callable).call(d); _refresh_items()
+
+func _change_smoke_quality(d: int) -> void:
+	var next_mode := posmod(int(main.cfg.get("smoke_quality", main.SMOKE_QUALITY_SIMPLE)) + d, main.SMOKE_QUALITY_NAMES.size())
+	main.set_smoke_quality(next_mode)
 
 func _change_ship(d: int) -> void:                                           # в меню только листаем карточки; сцена с выбранным кораблём пересобирается при старте гонки (_start_race)
 	main.cfg["ship"] = posmod(int(main.cfg.get("ship", 0)) + d, main.ship_names.size()); main._save_cfg()
