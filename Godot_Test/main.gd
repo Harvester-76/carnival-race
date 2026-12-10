@@ -68,6 +68,7 @@ func _max_speed_limit() -> float:
 	return diagnostic_max_speed_override if diagnostic_max_speed_override > 0.0 else P("max_speed")
 
 var ship: RigidBody3D
+var smoke_emitters: Array[Dictionary] = [] # живые реалистичные эмиттеры; плотность обновляется по текущей скорости источника
 var parts := {}
 var shapes := {}
 var cam: Camera3D
@@ -3680,6 +3681,42 @@ func _dead_engine_look(mi: MeshInstance3D) -> void:
 			else:
 				var dm := StandardMaterial3D.new(); dm.albedo_color = Color(0.1, 0.1, 0.11); dm.roughness = 0.8; dm.metallic = 0.6; mi.set_surface_override_material(i, dm)
 
+var smoke_tex_realistic_res: Texture2D
+func _smoke_tex_realistic() -> Texture2D:
+	if smoke_tex_realistic_res == null:
+		# Асимметричное облако: вытянутая форма, domain-warped FBM и рваный край вместо круглого radial sprite.
+		var w := 256
+		var h := 192
+		var broad := FastNoiseLite.new()
+		broad.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		broad.fractal_type = FastNoiseLite.FRACTAL_FBM
+		broad.fractal_octaves = 5
+		broad.frequency = 0.018
+		broad.seed = 47
+		var detail := FastNoiseLite.new()
+		detail.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		detail.fractal_type = FastNoiseLite.FRACTAL_FBM
+		detail.fractal_octaves = 3
+		detail.frequency = 0.052
+		detail.seed = 113
+		var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		for y in h:
+			for x in w:
+				var nx := (float(x) + 0.5 - float(w) * 0.5) / (float(w) * 0.5)
+				var ny := (float(y) + 0.5 - float(h) * 0.5) / (float(h) * 0.5)
+				var warp := broad.get_noise_2d(float(x) * 0.7, float(y) * 0.7)
+				var wx := nx + warp * 0.13
+				var wy := ny + broad.get_noise_2d(float(x) * 0.7 + 91.0, float(y) * 0.7 - 37.0) * 0.16
+				var radius := sqrt(wx * wx * 0.78 + wy * wy * 1.18)
+				var n := broad.get_noise_2d(float(x), float(y)) * 0.5 + detail.get_noise_2d(float(x), float(y)) * 0.5
+				var edge := clampf((1.12 - radius + n * 0.24) * 2.2, 0.0, 1.0)
+				var core := clampf(0.62 + n * 0.5, 0.0, 1.0)
+				var alpha := pow(edge, 0.72) * core
+				var shade := 0.72 + core * 0.22
+				img.set_pixel(x, y, Color(shade, shade, shade, alpha))
+		smoke_tex_realistic_res = ImageTexture.create_from_image(img)
+	return smoke_tex_realistic_res
+
 var smoke_tex_res: Texture2D
 func _smoke_tex() -> Texture2D:                              # мягкое облако: радиальный спад × фрактальный шум
 	if smoke_tex_res == null:
@@ -3728,26 +3765,30 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		smoke = GPUParticles3D.new()
 		var pm := ParticleProcessMaterial.new()
 		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		pm.emission_sphere_radius = 1.2
+		if smoke_quality == SMOKE_QUALITY_SIMPLE:
+			pm.emission_sphere_radius = 1.2
+		else:
+			# Старт эмиссии почти в точке сопла: не оставляем пустую зону рядом с камерой.
+			pm.emission_sphere_radius = 0.28
 		pm.direction = dir
 		pm.spread = 20.0
 		pm.gravity = Vector3(0, 2.5, 0)
 		pm.angle_min = -180.0
 		pm.angle_max = 180.0
-		pm.angular_velocity_min = -22.0
-		pm.angular_velocity_max = 22.0
+		pm.angular_velocity_min = -22.0 if smoke_quality == SMOKE_QUALITY_SIMPLE else -13.0
+		pm.angular_velocity_max = 22.0 if smoke_quality == SMOKE_QUALITY_SIMPLE else 13.0
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 		sm.billboard_keep_scale = true
-		sm.albedo_texture = _smoke_tex()
+		sm.albedo_texture = _smoke_tex() if smoke_quality == SMOKE_QUALITY_SIMPLE else _smoke_tex_realistic()
 		sm.vertex_color_use_as_albedo = true
 		sm.proximity_fade_enabled = true
 		sm.proximity_fade_distance = 4.0
 		sm.no_depth_test = false
 		var qs := QuadMesh.new()
-		qs.size = Vector2(1, 1)
+		qs.size = Vector2(1, 1) if smoke_quality == SMOKE_QUALITY_SIMPLE else Vector2(1.45, 1.0)
 		qs.material = sm
 		if smoke_quality == SMOKE_QUALITY_SIMPLE:
 			# Исходный режим: параметры оставлены без изменений для прямого сравнения.
@@ -3768,31 +3809,24 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 			smoke.amount = maxi(12, int(100.0 * k))
 			smoke.lifetime = 5.4
 		else:
-			# Реалистичный режим: более тяжёлые, крупные клубы и усиленная неоднородная турбулентность.
-			pm.initial_velocity_min = 4.0
-			pm.initial_velocity_max = 10.0
-			pm.damping_min = 1.1
-			pm.damping_max = 2.0
-			pm.scale_min = 7.0
-			pm.scale_max = 13.0
-			pm.scale_curve = _curve_tex([[0.0, 0.38], [0.22, 1.0], [0.7, 1.9], [1.0, 2.5]])
-			pm.color_ramp = _grad_tex([0.0, 0.06, 0.42, 0.78, 1.0], [Color(0.025, 0.025, 0.026, 0.0), Color(0.035, 0.035, 0.038, 0.98), Color(0.075, 0.073, 0.07, 0.88), Color(0.19, 0.18, 0.17, 0.42), Color(0.34, 0.32, 0.30, 0.0)])
+			# Реалистичный режим: тяжёлый дым почти не уносится от сопла, расширяется и распадается на неровные клубы.
+			pm.initial_velocity_min = 0.6
+			pm.initial_velocity_max = 2.8
+			pm.damping_min = 0.8
+			pm.damping_max = 1.5
+			pm.scale_min = 11.0
+			pm.scale_max = 17.0
+			pm.scale_curve = _curve_tex([[0.0, 0.42], [0.18, 0.95], [0.62, 1.75], [1.0, 2.25]])
+			pm.color_ramp = _grad_tex([0.0, 0.04, 0.32, 0.72, 1.0], [Color(0.025, 0.025, 0.026, 0.0), Color(0.035, 0.035, 0.038, 0.96), Color(0.075, 0.073, 0.07, 0.88), Color(0.19, 0.18, 0.17, 0.4), Color(0.34, 0.32, 0.30, 0.0)])
 			pm.turbulence_enabled = true
-			pm.turbulence_noise_strength = 3.8
-			pm.turbulence_noise_scale = 1.8
-			pm.turbulence_noise_speed = Vector3(0.0, 0.65, 0.0)
-			pm.turbulence_influence_min = 0.08
-			pm.turbulence_influence_max = 0.24
-			var emitter_speed := 0.0
-			if parent is RigidBody3D:
-				emitter_speed = (parent as RigidBody3D).linear_velocity.length()
-			elif ship != null:
-				emitter_speed = ship.linear_velocity.length()
-			# GPUParticles эмитит по времени. Увеличиваем пул пропорционально скорости,
-			# чтобы средний интервал между клубами в пространстве не рос вместе со скоростью.
-			var target_amount := int(ceil(maxf(100.0, emitter_speed * 5.4 / 42.0) * k))
-			smoke.amount = clampi(target_amount, 60, 450)
-			smoke.lifetime = 5.4
+			pm.turbulence_noise_strength = 4.4
+			pm.turbulence_noise_scale = 1.55
+			pm.turbulence_noise_speed = Vector3(0.0, 0.8, 0.0)
+			pm.turbulence_influence_min = 0.12
+			pm.turbulence_influence_max = 0.32
+			smoke.lifetime = 4.5
+			# Начальное значение уточняется каждый кадр по текущей скорости RigidBody3D.
+			smoke.amount = 160
 		smoke.add_to_group("smoke_fx")
 		smoke.process_material = pm
 		smoke.draw_pass_1 = qs
@@ -3836,6 +3870,8 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 	if smoke != null:
 		parent.add_child(smoke)
 		smoke.emitting = true
+		if smoke_quality == SMOKE_QUALITY_REALISTIC:
+			smoke_emitters.append({"particles": smoke, "source": parent})
 	if with_sparks:
 		parent.add_child(sparks)
 		sparks.emitting = true
@@ -3931,7 +3967,30 @@ func _set_physics_frozen(frozen: bool) -> void:
 	physics_frozen = frozen
 	PhysicsServer3D.set_active(not frozen)
 
+func _update_smoke_emitters() -> void:
+	for i in range(smoke_emitters.size() - 1, -1, -1):
+		var entry: Dictionary = smoke_emitters[i]
+		var particles = entry.get("particles")
+		var source = entry.get("source")
+		if not is_instance_valid(particles) or not is_instance_valid(source):
+			smoke_emitters.remove_at(i)
+			continue
+		if not (particles as GPUParticles3D).emitting:
+			continue
+		var speed := 0.0
+		if source is RigidBody3D:
+			speed = (source as RigidBody3D).linear_velocity.length()
+		elif source == ship and ship != null:
+			speed = ship.linear_velocity.length()
+		# amount/lifetime задаёт временную частоту; пересчитываем amount по фактической скорости каждый кадр.
+		# При 480 м/с — около 180 частиц, при 1120 м/с — около 420, до лимита 720.
+		var target_amount := clampi(int(ceil(maxf(80.0, speed * 4.5 / 12.0))), 80, 720)
+		var current := (particles as GPUParticles3D).amount
+		if abs(target_amount - current) >= 8:
+			(particles as GPUParticles3D).amount = target_amount
+
 func _process(dt: float) -> void:
+	_update_smoke_emitters()
 	_sync_physics()                                                         # сервер физики следует за Engine.time_scale (мир заморожен/разморожен)
 	_intro_fade_step()                                                         # вуаль склеек слайдов вступления
 	if Engine.get_process_frames() == 400 and "reloadtest" in OS.get_cmdline_user_args() and not Engine.has_meta("rt_done"):          # проверка перезапуска с экраном загрузки
