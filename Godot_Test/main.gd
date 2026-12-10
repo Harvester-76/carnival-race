@@ -10,6 +10,7 @@ const PERFORMANCE_DIAGNOSTICS := preload("res://performance_diagnostics.gd")
 const CARNIVAL_ATMOSPHERE := preload("res://physics/carnival_atmosphere.gd")
 const CARNIVAL_AERODYNAMICS := preload("res://physics/carnival_aerodynamics.gd")
 const SHIP_CATALOG_SCRIPT := preload("res://ship_catalog.gd")
+const SHIP_LOD := preload("res://ship_lod.gd")                                # упрощённые модели дальних соперников (ships/base/lod, tools/bake_ship_lod.gd)
 var AERO_PROFILE: Dictionary = CARNIVAL_AERODYNAMICS.DEFAULT_PROFILE.duplicate(true)
 var BOT_AERO_PROFILE: Dictionary = CARNIVAL_AERODYNAMICS.DEFAULT_PROFILE.duplicate(true)
 var ship_profiles: Array[Dictionary] = []
@@ -288,6 +289,13 @@ var halo_shader: Shader                                                     # о
 var halo_mat: ShaderMaterial
 var marker_shader: Shader                                                  # ореол габаритных огней на концах крыльев: вблизи исчезает, вдали растёт («боке»), чтобы огни были видны издалека
 var blade_shader: Shader                                                    # свет внутри мотора на стенках лопастей (оверлей поверх корпуса мотора)
+var core_lod_shader: Shader                                                 # те же два шейдера для слитой дальней модели: центр и ось ядра, центры ореолов записаны в вершины
+var marker_lod_shader: Shader
+const LOD1_M := 700.0                                                       # дальше этого соперник рисуется упрощённой моделью (метры на длину корпуса «Третьего шанса»; на 700 м он ~15 пикселей)
+const LOD_SIZE0 := 82.0                                                         # длина внешних деталей «Третьего шанса» (объединение мешей дальней модели)
+const LOD_HYST := 0.9                                                       # обратно к полной модели — только подойдя на 10% ближе: на границе нет дрожания
+var lod_mats := {}                                                          # общие для всех ботов материалы дальней модели
+var lod_warned := false
 var engines := {}            # имя -> {kind, mi, flame, fmat, pos, mats}
 var kind_total := {"main": 0, "lift": 0, "shunt": 0, "nose": 0}
 var hold_alt := START_ALT
@@ -1711,6 +1719,11 @@ void fragment(){
   c = mix(c, vec3(0.45, 0.78, 1.0), clamp((m - 1.0) * 0.9, 0.0, 0.3));              // в разгоревшихся пятнах чуть светлее и горячее
   ALBEDO = c * (1.3 + power * 1.5) * (1.0 - 0.4 * s2) * flick * m;
 }"""
+	marker_lod_shader = Shader.new()                                           # дальней модели (ship_lod.gd): центры шаров записаны в вершины (CUSTOM0), а не в параметры узла
+	marker_lod_shader.code = marker_shader.code.replace("instance uniform vec3 mctr = vec3(0.0);\n", "").replace("void vertex(){", "void vertex(){\n  vec3 mctr = CUSTOM0.xyz;")
+	core_lod_shader = Shader.new()                                             # ядро мотора: относительное положение вершины и ось — в вершинах (CUSTOM0, CUSTOM1)
+	core_lod_shader.code = core_shader.code.replace("instance uniform vec3 ctr = vec3(0.0);\ninstance uniform vec3 axis = vec3(0.0, 0.0, 1.0);\ninstance uniform float rad = 0.0;\nvarying vec3 lp;\nvoid vertex(){ lp = VERTEX; }", "varying vec3 lp; varying vec3 ctr; varying vec3 axis; varying float rad;\nvoid vertex(){ lp = VERTEX; ctr = CUSTOM0.xyz; axis = CUSTOM1.xyz; rad = CUSTOM1.w; }")
+	if core_lod_shader.code == core_shader.code or marker_lod_shader.code == marker_shader.code: push_error("LOD: не собрались шейдеры дальней модели — изменился текст исходных шейдеров")
 
 func _build_world() -> void:
 	var env := Environment.new()
@@ -2102,7 +2115,8 @@ func _spawn_bots() -> void:                                                  # �
 			btex["alb"] = _race_tex("res://ships/base/textures/livery_%d_albedo.png" % i); btex["dec"] = _race_tex("res://ships/base/textures/livery_%d_decal.png" % i); btex["two_sided"] = true
 		await _lt(0.30 + 0.62 * float(i) / float(N_BOTS), "Соперники: %d из %d" % [i + 1, N_BOTS])
 		var vspec: Dictionary = BOT_VARIANTS.get(i, {}) if not (evo_mode or swapped or "novariants" in OS.get_cmdline_user_args()) else {}
-		var vres := _fill_variant(rb, "ship0" if swapped else "bot%d" % i, vspec)
+		var vkey := "ship0" if swapped else "bot%d" % i
+		var vres := _fill_variant(rb, vkey, vspec)
 		for n in rb.get_children():
 			if n is not MeshInstance3D: continue
 			var nm := String(n.name)
@@ -2145,10 +2159,11 @@ func _spawn_bots() -> void:                                                  # �
 						bhalos[nm2] = hm
 		var cs := CollisionShape3D.new(); cs.shape = vres.get("shape", bot_hull_shape); rb.add_child(cs)
 		rb.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; rb.center_of_mass = vres.get("com", ship.center_of_mass / ship_sc)
+		var lodn := _lod_attach(rb, vkey, vspec, bhalos)                       # упрощённая модель для дальних дистанций ({} = рисуется полной)
 		add_child(rb)
 		rb.global_transform = Transform3D(Basis.IDENTITY, _grid_pos(slot, cols))
 		var gg := _bot_genes(i)
-		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()]})
+		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()], "lod": lodn})
 
 func _bot_genes(i: int) -> Dictionary:
 	var lst: Array = []
@@ -2534,6 +2549,7 @@ func _bot_detach(b: Dictionary, nm: String, dir: Vector3) -> void:
 	if not bparts.has(nm): return
 	var rb: RigidBody3D = b["rb"]
 	var mi: MeshInstance3D = bparts[nm]; bparts.erase(nm)
+	if b.has("lod") and not (b["lod"] as Dictionary).is_empty(): SHIP_LOD.hide_part(b["lod"], nm)   # из упрощённой модели этого бота деталь тоже пропадает
 	if (b["lamps"] as Dictionary).has(nm): (b["lamps"][nm] as Node).queue_free(); (b["lamps"] as Dictionary).erase(nm)
 	if nm.begins_with("SM_Wing_"):
 		var tag := nm.substr(nm.length() - 2)
@@ -2745,6 +2761,65 @@ func _bot_halos(b: Dictionary, bi: int) -> void:                          # фо
 		var h: MeshInstance3D = b["halos"][nm]
 		if not is_instance_valid(h): continue
 		h.set_instance_shader_parameter("pw", pw if (b["parts"] as Dictionary).has(nm) else 0.0)
+
+# --- упрощённая модель дальнего соперника (ship_lod.gd; запекается tools/bake_ship_lod.gd в ships/<корабль>/lod/) ---
+func _lod_attach(rb: RigidBody3D, key: String, spec: Dictionary, halos: Dictionary) -> Dictionary:
+	var model := String(active_ship_profile.get("model", "res://ships/base/model/ship.glb"))
+	var pk := SHIP_LOD.load_scene(key, model, spec)
+	if pk == null:                                                             # не запечено или вариация другая: соперник всегда рисуется полной моделью
+		if not lod_warned:
+			lod_warned = true
+			print("LOD: у модели ", model, " нет упрощённых копий для дальних соперников. Запеките: godot --headless --path . --script res://tools/bake_ship_lod.gd")
+		return {}
+	var inst := pk.instantiate()
+	var nodes: Array = []
+	var full: Array = []
+	for n in rb.get_children():                                               # всё, что видно вблизи; ореолы форсажа не трогаем — они и издалека нужны
+		if n is MeshInstance3D and not n.is_queued_for_deletion() and not halos.values().has(n): full.append(n)
+	for ch in inst.get_children():
+		inst.remove_child(ch); ch.owner = null; rb.add_child(ch)
+		var mi := ch as MeshInstance3D
+		var src: Array = mi.get_meta("src")
+		var smi := rb.get_node_or_null(NodePath(String(src[0]))) as MeshInstance3D
+		if smi != null:
+			mi.material_override = smi.material_override
+			mi.set_surface_override_material(0, _lod_material(String(mi.get_meta("cls")), smi.get_active_material(int(src[1]))))
+		nodes.append(mi)
+	var t1 := LOD1_M * clampf(float(inst.get_meta("size", LOD_SIZE0)) / LOD_SIZE0, 0.25, 4.0)   # граница — в длинах корпуса: другая модель переключается при том же размере на экране
+	inst.free()
+	return {"nodes": nodes, "full": full, "lvl": 0, "t1": t1}
+
+func _lod_material(cls: String, tpl: Material) -> Material:                  # материал слитого меша берётся у полной модели, кроме трёх случаев ниже
+	if tpl == null: return null
+	if cls == "hull" or cls == "hull_wb":                                     # обшивка: та же краска, но вершины уже в осях корабля (offset = 0)
+		var hm := tpl.duplicate() as ShaderMaterial
+		hm.set_shader_parameter("offset", Vector3.ZERO)
+		return hm
+	if cls == "core" or cls == "marker_halo" or cls == "lens_halo":           # шейдер читает геометрию из вершин; параметры — те же, что у полной модели
+		if cls == "lens_halo": tpl = lens_halo_mat
+		var mk := cls + ":" + str(tpl.get_instance_id())
+		if not lod_mats.has(mk):
+			var lm := tpl.duplicate() as ShaderMaterial
+			lm.shader = core_lod_shader if cls == "core" else marker_lod_shader
+			lod_mats[mk] = lm
+		return lod_mats[mk]
+	return tpl
+
+func _lod_update() -> void:                                                   # по расстоянию до камеры (не до игрока): в катсцене, меню и облётах детали полные
+	if cam == null: return
+	var cp := cam.global_position
+	for b in bots:
+		var L: Dictionary = b.get("lod", {})
+		if L.is_empty(): continue
+		var d := cp.distance_to((b["rb"] as RigidBody3D).global_position)
+		var lvl := int(L["lvl"])
+		if lvl == 0 and d > float(L["t1"]): lvl = 1
+		elif lvl == 1 and d < float(L["t1"]) * LOD_HYST: lvl = 0
+		if lvl != int(L["lvl"]):
+			L["lvl"] = lvl
+			for n in (L["full"] as Array):                                          # детальные узлы — только вблизи
+				if is_instance_valid(n): (n as MeshInstance3D).visible = lvl == 0
+			for n in (L["nodes"] as Array): (n as MeshInstance3D).visible = lvl >= 1
 
 func _glass_mat() -> ShaderMaterial:
 	if mat_glass == null:
@@ -3987,6 +4062,7 @@ func _process(dt: float) -> void:
 	_depenetrate(dt)
 	_update_engines()
 	_camera(dt)
+	_lod_update()
 	var h := ship.global_position.y
 	var padn := Input.get_connected_joypads().size()
 	hud.text = "Скорость %d м/с (%d км/ч)   Высота %d м (держим %d)   Газ %d%% (тяга %d м/с²)   Взлётные %.1f g\nСхема %s   Стабилизация вращения %s   Гравитация %s   Геймпад %s   Снос %+d°   Крен %+d°\nПозиция %d/%d   Круг %d   Время %.1f с   Деталей %d   Камера %s   Уровень %s%s" % [
