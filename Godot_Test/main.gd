@@ -3758,7 +3758,7 @@ const REALISTIC_SMOKE_MAX_PLAYER_EMITTERS := 3
 const REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS := 1
 const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 180
 
-func _realistic_smoke_emitter_count(player_source: bool) -> int:
+func _realistic_smoke_emitter_count(player_source: bool = true) -> int:
 	var count := 0
 	for i in range(smoke_emitters.size() - 1, -1, -1):
 		var entry: Dictionary = smoke_emitters[i]
