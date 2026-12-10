@@ -3788,7 +3788,8 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 		sm.proximity_fade_distance = 4.0
 		sm.no_depth_test = false
 		var qs := QuadMesh.new()
-		qs.size = Vector2(1, 1) if smoke_quality == SMOKE_QUALITY_SIMPLE else Vector2(1.45, 1.0)
+		# Более крупный билборд помогает видеть дым от передних моторов, которые дальше от chase-камеры.
+		qs.size = Vector2(1, 1) if smoke_quality == SMOKE_QUALITY_SIMPLE else Vector2(2.0, 1.45)
 		qs.material = sm
 		if smoke_quality == SMOKE_QUALITY_SIMPLE:
 			# Исходный режим: параметры оставлены без изменений для прямого сравнения.
@@ -3814,19 +3815,20 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 			pm.initial_velocity_max = 2.8
 			pm.damping_min = 0.8
 			pm.damping_max = 1.5
-			pm.scale_min = 11.0
-			pm.scale_max = 17.0
-			pm.scale_curve = _curve_tex([[0.0, 0.42], [0.18, 0.95], [0.62, 1.75], [1.0, 2.25]])
-			pm.color_ramp = _grad_tex([0.0, 0.04, 0.32, 0.72, 1.0], [Color(0.025, 0.025, 0.026, 0.0), Color(0.035, 0.035, 0.038, 0.96), Color(0.075, 0.073, 0.07, 0.88), Color(0.19, 0.18, 0.17, 0.4), Color(0.34, 0.32, 0.30, 0.0)])
+			pm.scale_min = 15.0
+			pm.scale_max = 23.0
+			pm.scale_curve = _curve_tex([[0.0, 0.55], [0.12, 1.0], [0.58, 1.95], [1.0, 2.7]])
+			pm.color_ramp = _grad_tex([0.0, 0.025, 0.28, 0.68, 1.0], [Color(0.018, 0.018, 0.019, 0.0), Color(0.025, 0.025, 0.027, 1.0), Color(0.055, 0.053, 0.052, 0.98), Color(0.13, 0.125, 0.12, 0.72), Color(0.28, 0.26, 0.24, 0.0)])
 			pm.turbulence_enabled = true
 			pm.turbulence_noise_strength = 4.4
 			pm.turbulence_noise_scale = 1.55
 			pm.turbulence_noise_speed = Vector3(0.0, 0.8, 0.0)
 			pm.turbulence_influence_min = 0.12
 			pm.turbulence_influence_max = 0.32
-			smoke.lifetime = 4.5
+			# Длиннее шлейф: дым живёт дольше, но растёт вместе с ним и требуемая эмиссия.
+			smoke.lifetime = 7.5
 			# Начальное значение уточняется каждый кадр по текущей скорости RigidBody3D.
-			smoke.amount = 160
+			smoke.amount = 240
 		smoke.add_to_group("smoke_fx")
 		smoke.process_material = pm
 		smoke.draw_pass_1 = qs
@@ -3982,9 +3984,9 @@ func _update_smoke_emitters() -> void:
 			speed = (source as RigidBody3D).linear_velocity.length()
 		elif source == ship and ship != null:
 			speed = ship.linear_velocity.length()
-		# amount/lifetime задаёт временную частоту; пересчитываем amount по фактической скорости каждый кадр.
-		# При 480 м/с — около 180 частиц, при 1120 м/с — около 420, до лимита 720.
-		var target_amount := clampi(int(ceil(maxf(80.0, speed * 4.5 / 12.0))), 80, 720)
+		# amount/lifetime задаёт временную частоту. Для реалистичного режима держим шаг около 6 м,
+		# чтобы клубы перекрывались даже на высокой скорости. Лимит защищает GPU от неограниченного роста.
+		var target_amount := clampi(int(ceil(maxf(120.0, speed * 7.5 / 6.0))), 120, 2200)
 		var current := (particles as GPUParticles3D).amount
 		if abs(target_amount - current) >= 8:
 			(particles as GPUParticles3D).amount = target_amount
