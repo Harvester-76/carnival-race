@@ -155,8 +155,11 @@ func _row(r: Rect2, it: Dictionary, on: bool, fs: int) -> void:
 	var dis := bool(it.get("dis", false))
 	var fg := ASH if dis else ICE
 	var wgt := f_t8 if on else f_t6
+	var sub_h := 0.0                                                       # место под подсказку: подпись и виджеты живут над ней, а не по центру всей строки
+	if it.has("sub"): sub_h = float(_wrap(f_t4, String(it["sub"]), 17, _lab_w(r.size.x, it, fs)).size()) * 20.0 + 28.0
+	var mid := r.position.y + (r.size.y - sub_h) * 0.5
 	_box(r, Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.16) if on else Color(0, 0, 0, 0), ORANGE if on else Color(0, 0, 0, 0), 3 if on else 0, 8)
-	if on: _tri(Vector2(r.position.x + 30, r.position.y + r.size.y * 0.5), 22, 1, ORANGE)
+	if on: _tri(Vector2(r.position.x + 30, mid), 22, 1, ORANGE)
 	var lab := String(it.get("l", it.get("t", "")))
 	var kind := String(it.get("kind", ""))
 	var lx := r.position.x + 62.0
@@ -168,12 +171,12 @@ func _row(r: Rect2, it: Dictionary, on: bool, fs: int) -> void:
 		cw = minf(cw, r.size.x - 62.0 - lab_w - 28.0 - 40.0 - 52.0 - 14.0)
 		var vw0 := f_t7.get_string_size(String(it.get("val", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, cfs).x
 		if vw0 > cw and cw > 40.0: cfs = maxi(14, int(cfs * cw / vw0))
-		_tri(Vector2(right - 12, r.position.y + r.size.y * 0.5), 22, 1, arrow)
-		_txt(f_t7, Vector2(right - 40 - cw, r.position.y + r.size.y * 0.5), String(it.get("val", "")), cfs, fg, HORIZONTAL_ALIGNMENT_CENTER, cw)
-		_tri(Vector2(right - 40 - cw - 26, r.position.y + r.size.y * 0.5), 22, -1, arrow)
+		_tri(Vector2(right - 12, mid), 22, 1, arrow)
+		_txt(f_t7, Vector2(right - 40 - cw, mid), String(it.get("val", "")), cfs, fg, HORIZONTAL_ALIGNMENT_CENTER, cw)
+		_tri(Vector2(right - 40 - cw - 26, mid), 22, -1, arrow)
 		right = right - 40 - cw - 52
 	elif kind == "toggle":
-		var tw := 168.0; var th := 44.0; var tx := right - tw; var ty := r.position.y + (r.size.y - th) * 0.5
+		var tw := 168.0; var th := 44.0; var tx := right - tw; var ty := mid - th * 0.5
 		var tgl := bool(it.get("on", false))
 		_box(Rect2(tx, ty, tw, th), Color(0, 0, 0, 0), ORANGE if on else Color("3B4C7E"), 2, 22)
 		var off_r := Rect2(tx + 4, ty + 4, 78, th - 8); var on_r := Rect2(tx + 86, ty + 4, 78, th - 8)
@@ -184,8 +187,8 @@ func _row(r: Rect2, it: Dictionary, on: bool, fs: int) -> void:
 	elif kind == "slider":
 		var tw2 := float(it.get("tw", 300.0)); var vt := String(it.get("vtxt", ""))
 		if r.size.x < 800.0: tw2 = minf(tw2, 190.0)
-		_txt(f_mono, Vector2(right - 104, r.position.y + r.size.y * 0.5), vt, 26, fg, HORIZONTAL_ALIGNMENT_RIGHT, 104)
-		var tx2 := right - 104 - 22 - tw2; var cy := r.position.y + r.size.y * 0.5
+		_txt(f_mono, Vector2(right - 104, mid), vt, 26, fg, HORIZONTAL_ALIGNMENT_RIGHT, 104)
+		var tx2 := right - 104 - 22 - tw2; var cy := mid
 		_box(Rect2(tx2, cy - 6, tw2, 12), Color("3A2A1E"), Color(0, 0, 0, 0), 0, 6)
 		var pw := tw2 * clampf(float(it.get("pct", 0.0)), 0.0, 1.0); var fill := ORANGE if on else STEEL
 		_box(Rect2(tx2, cy - 6, maxf(pw, 1.0), 12), fill, Color(0, 0, 0, 0), 0, 6)
@@ -194,22 +197,22 @@ func _row(r: Rect2, it: Dictionary, on: bool, fs: int) -> void:
 	elif kind == "value":
 		var vt2 := String(it.get("val", "")); var vw := maxf(60.0, f_mono.get_string_size(vt2, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 28.0)
 		var capt := bool(it.get("cap", false)); var fl := 0.5 + 0.5 * sin(t_anim * 11.0)           # ждёт назначения: ячейка мерцает
-		_box(Rect2(right - vw, r.position.y + (r.size.y - 40) * 0.5, vw, 40), Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.12 + 0.38 * fl) if capt else Color(0, 0, 0, 0), ORANGE if on or capt else STEEL, 2, 8)
-		_txt(f_mono, Vector2(right - vw, r.position.y + r.size.y * 0.5), vt2, 22, Color(ICE.r, ICE.g, ICE.b, 0.45 + 0.55 * fl) if capt else ICE, HORIZONTAL_ALIGNMENT_CENTER, vw)
+		_box(Rect2(right - vw, mid - 20, vw, 40), Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.12 + 0.38 * fl) if capt else Color(0, 0, 0, 0), ORANGE if on or capt else STEEL, 2, 8)
+		_txt(f_mono, Vector2(right - vw, mid), vt2, 22, Color(ICE.r, ICE.g, ICE.b, 0.45 + 0.55 * fl) if capt else ICE, HORIZONTAL_ALIGNMENT_CENTER, vw)
 		right -= vw + 20
 	elif kind == "action":
-		_txt(f_t7, Vector2(right - 20, r.position.y + r.size.y * 0.5 - 2), "›", 38, arrow, HORIZONTAL_ALIGNMENT_RIGHT, 20)
+		_txt(f_t7, Vector2(right - 20, mid - 2), "›", 38, arrow, HORIZONTAL_ALIGNMENT_RIGHT, 20)
 		right -= 40
 	elif dis:
 		_box(Rect2(right - 190, r.position.y + (r.size.y - 36) * 0.5, 190, 36), Color(0, 0, 0, 0), Color("4A3828"), 2, 6)
-		_txt(f_t7, Vector2(right - 190, r.position.y + r.size.y * 0.5), "НЕДОСТУПНО", 18, Color("8A6A4C"), HORIZONTAL_ALIGNMENT_CENTER, 190)
+		_txt(f_t7, Vector2(right - 190, mid), "НЕДОСТУПНО", 18, Color("8A6A4C"), HORIZONTAL_ALIGNMENT_CENTER, 190)
 		right -= 210
 	var w := maxf(right - lx - 10.0, 60.0)
 	if f_t6.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > w:
-		var lines := _wrap(wgt, lab, fs, w); var lh := fs * 1.15; var y0 := r.position.y + (r.size.y - lh * lines.size()) * 0.5
+		var lines := _wrap(wgt, lab, fs, w); var lh := fs * 1.15; var y0 := mid - lh * lines.size() * 0.5
 		for i in lines.size(): _txt(wgt, Vector2(lx, y0 + lh * (i + 0.5)), lines[i], fs, fg)
 	else:
-		_txt(wgt, Vector2(lx, r.position.y + r.size.y * 0.5), lab, fs, fg)
+		_txt(wgt, Vector2(lx, mid), lab, fs, fg)
 	if it.has("sub"):                                                          # подсказка мелким шрифтом под пунктом
 		var sub_lines := _wrap(f_t4, String(it["sub"]), 17, maxf(right - lx - 10.0, 60.0))
 		var sy2 := r.end.y - float(sub_lines.size()) * 20.0 - 4.0
