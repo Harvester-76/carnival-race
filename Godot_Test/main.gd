@@ -317,6 +317,8 @@ var thr := 0.0
 var lift_ratio := 0.0
 var lift_in := 0.0
 var lift_hold := 0.0
+var kb_event := {}                                                         # физический код -> нажата ли по реальным событиям (для лечения залипших клавиш)
+var kb_stuck := {}                                                         # физический код -> сколько тиков длится расхождение опроса и событий
 var kb_t := {}               # орган -> время удержания кнопки, с
 var tune = preload("res://tune.gd").new()
 # Боты летают на общем корпусе (res://ships/base), поэтому их физика берётся из базового профиля,
@@ -3349,8 +3351,36 @@ func _remaining(kind: String) -> float:
 	for k in engines: if engines[k]["kind"] == kind and parts.has(k): n += 1
 	return float(n) / maxf(1.0, float(kind_total[kind]))
 
+func _input(e: InputEvent) -> void:                                        # клавиатуры с переключаемым режимом (Fn+A/Fn+M) при смене режима отдают часть событий без пары:
+	if e is InputEventKey:                                                   # Ctrl-down может прийти без Ctrl-up, и опрос Input видит «всегда зажатый Ctrl»
+		var kc := int(e.physical_keycode)
+		var mm: int = e.get_modifiers_mask()
+		if kc != 0: kb_event[kc] = e.is_pressed()                            # про СВОЮ клавишу событие знает лучше маски: маску применяем только к чужим модификаторам,
+		else:                                                                # чтобы настоящее удержание Ctrl не лечилось от особенности его же события
+			kb_event[int(KEY_CTRL)] = (mm & KEY_MASK_CTRL) != 0
+			kb_event[int(KEY_ALT)] = (mm & KEY_MASK_ALT) != 0
+			kb_event[int(KEY_SHIFT)] = (mm & KEY_MASK_SHIFT) != 0
+			kb_event[int(KEY_META)] = (mm & KEY_MASK_META) != 0
+		if e.is_pressed() and kc != int(KEY_CTRL) and kc != int(KEY_ALT) and kc != int(KEY_SHIFT) and kc != int(KEY_META):
+			kb_event[int(KEY_CTRL)] = (mm & KEY_MASK_CTRL) != 0              # а вот событие обычной клавиши честно отражает зажатые модификаторы
+			kb_event[int(KEY_ALT)] = (mm & KEY_MASK_ALT) != 0
+			kb_event[int(KEY_SHIFT)] = (mm & KEY_MASK_SHIFT) != 0
+			kb_event[int(KEY_META)] = (mm & KEY_MASK_META) != 0
+
+func _unstick_keys() -> void:                                              # расхождение опроса и событий дольше ~0,1 с лечим синтетическим отпусканием
+	for k in keys.values():
+		var kc := int(k)
+		if Input.is_physical_key_pressed(kc) and not bool(kb_event.get(kc, false)):
+			kb_stuck[kc] = int(kb_stuck.get(kc, 0)) + 1
+			if int(kb_stuck[kc]) >= 12:
+				var ev := InputEventKey.new(); ev.physical_keycode = kc; ev.pressed = false
+				Input.parse_input_event(ev); kb_stuck[kc] = 0; kb_event[kc] = false
+				_log_event("UNSTICK key=%d: опрос видел зажатой, событий не было" % kc)
+		else: kb_stuck.erase(kc)
+
 func _read_controls(dt: float) -> Dictionary:
 	var c := {"thr": 0.0, "lift": 0.0, "gyro": Vector3.ZERO, "tr": Vector3.ZERO, "shl": Vector3.ZERO, "shr": Vector3.ZERO, "boost": 0.0}
+	_unstick_keys()
 	if speedtest_active: c["thr"] = 1.0; return c                            # автотест скорости: полный газ без управления
 	var pad := Input.get_connected_joypads().size() > 0
 	# --- клавиатура ---
