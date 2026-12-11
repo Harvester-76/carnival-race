@@ -9,6 +9,7 @@ extends RefCounted
 # Сведения для шейдеров, которые в полной модели брались с узла (центр и ось ядра мотора, центр ореола огня), хранятся в вершинах: CUSTOM0, CUSTOM1.
 
 const VERSION := 1
+const HULL_ERR_M := 0.15               # допуск упрощения корпуса в режиме «упрощённый корпус» (игрок видит свой корпус вблизи)
 const ERR_M := 0.25                 # допуск упрощения: наибольшее смещение геометрии, м
 const ERR_REL := 0.004              # ...и не меньше этой доли наибольшего размера детали
 const MIN_TRIS := 36                # мельче этого треугольников поверхность не упрощается
@@ -316,3 +317,22 @@ static func hide_part(lod: Dictionary, part: String) -> void:
 		mi.mesh = nm
 		parts.erase(part)
 		mi.set_meta("parts", parts)
+
+# RAW-упрощение всех поверхностей меша: UV-швы и рёбра закреплены (текстуры не съезжают), материалы, имена и порядок поверхностей сохраняются.
+# Вершины остаются исходными, меняется только индексный буфер. Кеш в Engine: одна модель — одно упрощение на допуск.
+static func decimate_mesh(mesh: Mesh, err_m: float) -> ArrayMesh:
+	var key := "loddm_" + str(mesh.get_instance_id()).md5_text() + "_" + String.num(err_m * 1000, 0)    # md5: ключ Engine.set_meta обязан быть идентификатором (без точек и минусов)
+	if Engine.has_meta(key): return Engine.get_meta(key)
+	var am := ArrayMesh.new()
+	for s in mesh.get_surface_count():
+		if mesh is ArrayMesh and (mesh as ArrayMesh).surface_get_primitive_type(s) != Mesh.PRIMITIVE_TRIANGLES: continue
+		var arr := mesh.surface_get_arrays(s)
+		var out: Array = []; out.resize(Mesh.ARRAY_MAX)
+		for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_COLOR]:
+			out[k] = arr[k]
+		out[Mesh.ARRAY_INDEX] = _decimate(arr, err_m)
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out)
+		am.surface_set_material(am.get_surface_count() - 1, mesh.surface_get_material(s))
+		am.surface_set_name(am.get_surface_count() - 1, mesh.surface_get_name(s))
+	Engine.set_meta(key, am)
+	return am

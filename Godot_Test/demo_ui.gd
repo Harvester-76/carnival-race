@@ -488,9 +488,19 @@ func _page_items() -> Array:
 		"settings":
 			it = [{"t": "Управление", "kind": "action", "a": func(): goto_page("controls")}, {"t": "Звук", "kind": "action", "a": func(): goto_page("sound")}, {"t": "Камера", "kind": "action", "a": func(): goto_page("camera")}, {"t": "Интерфейс", "kind": "action", "d": "Режим HUD, прозрачность панелей, отступ от края экрана и что показывать.", "a": func(): goto_page("interface")}, {"t": "Производительность", "kind": "action", "d": "Кэширование и другие параметры производительности.", "a": func(): goto_page("perf")}, back]
 		"perf":
+			it = [{"t": "Графика", "kind": "action", "d": "Упрощения картинки ради FPS: корпус, интерьер кораблей, моторы, тени, дым.", "a": func(): goto_page("perfgfx")}, {"t": "Память", "kind": "action", "d": "Кэширование трассы и текстур: быстрее перезагрузка сцены ценой оперативной памяти.", "a": func(): goto_page("perfmem")}, back]
+		"perfgfx":
 			var smoke_modes: Array = main.SMOKE_QUALITY_NAMES
 			var smoke_mode := clampi(int(main.cfg.get("smoke_quality", main.SMOKE_QUALITY_SIMPLE)), main.SMOKE_QUALITY_OFF, main.SMOKE_QUALITY_REALISTIC)
-			it = [{"t": "Качество дыма:  ◀ %s ▶" % smoke_modes[smoke_mode], "l": "Качество дыма", "kind": "choice", "val": smoke_modes[smoke_mode], "cw": 300.0, "cfs": 26, "d": "Упрощённый — исходный эффект. Реалистичный — более крупные клубы, выраженная турбулентность и плотность шлейфа, зависящая от скорости. Выключен — дым не создаётся; искры остаются.", "s": func(d): _change_smoke_quality(d), "a": func(): _change_smoke_quality(1), "id": "smoke_quality"}, {"t": "Память", "kind": "action", "d": "Кэширование трассы и текстур: быстрее перезагрузка сцены ценой оперативной памяти.", "a": func(): goto_page("perfmem")}, back]
+			var smoke := {"t": "Качество дыма:  ◀ %s ▶" % smoke_modes[smoke_mode], "l": "Качество дыма", "kind": "choice", "val": smoke_modes[smoke_mode], "cw": 300.0, "cfs": 26, "d": "Упрощённый — исходный эффект. Реалистичный — более крупные клубы, выраженная турбулентность и плотность шлейфа, зависящая от скорости. Выключен — дым не создаётся; искры остаются.", "s": func(d): _change_smoke_quality(d), "a": func(): _change_smoke_quality(1), "id": "smoke_quality"}
+			var hull_hint := "Детальный — как задумано, поддерживает вмятины от ударов. Упрощённый — тот же корпус с в разы меньшим числом полигонов (у соперников вблизи тоже); вмятины не появляются."
+			var int_hint := "Салон, грузовой отсек, коридоры и комнаты — видны через иллюминаторы и в облётах. На FPS стоит до ~180 отрисовок на корабль."
+			var anim_hint := "Мерцание дисков, «угли» в ядрах и пламя моторов станут неподвижными, картинка та же; экономит заполнение экрана вблизи. Ореолы форсажа остаются живыми."
+			var sh_hint := "Солнечные тени рельефа и кораблей (до 600 м). Полный проход карты теней — одна из дорогих частей кадра."
+			var pidx: int = main.gfx_preset_index()                              # «Свой» выводится сам, если ключи не совпали ни с одним пресетом
+			var plabel := ("Красиво|Средне|Быстро".split("|")[pidx] if pidx >= 0 else "Свой")
+			var preset := {"t": "Пресет:  ◀ %s ▶" % plabel, "l": "Пресет", "kind": "choice", "val": plabel, "cw": 220.0, "cfs": 26, "d": "Красиво — всё включено (замер: 1439 отрисовок). Средне — упрощённый корпус и без интерьера, тени живые: ~710 отрисовок, вид почти тот же. Быстро — всё упрощено: ~460 отрисовок и ~+17% к FPS. Ручное изменение любой строки ниже ставит пресет «Свой».", "s": func(d): main.apply_gfx_preset(posmod(main.gfx_preset_index() + d, 3)), "a": func(): main.apply_gfx_preset(posmod(main.gfx_preset_index() + 1, 3)), "id": "gfx_preset"}
+			it = [preset, smoke, _gfx_bool_row("Корпус", "gfx_hull_detail", hull_hint, "set_gfx_hull_detail"), _gfx_bool_row("Интерьер кораблей", "gfx_interior", int_hint, "set_gfx_interior"), _gfx_bool_row("Анимация моторов", "gfx_engine_anim", anim_hint, "set_gfx_engine_anim"), _gfx_bool_row("Тени", "gfx_shadows", sh_hint, "set_gfx_shadows"), back]
 		"perfmem":
 			var cache_hint := "Будет использоваться больше оперативной памяти, но карта будет быстрее загружаться при перезапуске."
 			var tc := _bool_item("Кэширование трассы", "track_cache", cache_hint); tc["sub"] = cache_hint
@@ -613,6 +623,10 @@ func _set_tv(key: String, x: float) -> void:
 func _set_cfg(key: String, x) -> void:
 	main.cfg[key] = x; main._save_cfg()
 
+func _gfx_bool_row(label: String, key: String, hint: String, setter: String) -> Dictionary:   # переключатель «Графики»: живой вызов сеттера main
+	var on := bool(main.cfg.get(key, true))
+	return {"t": "%s:  %s" % [label, "ВКЛ" if on else "выкл"], "l": label, "kind": "toggle", "on": on, "d": hint, "sub": hint, "a": func(): main.call(setter, not on), "s": func(_d): main.call(setter, not on)}
+
 func _set_music(x: float) -> void:
 	_set_cfg("music", x); main.music.refresh()
 
@@ -662,7 +676,7 @@ func goto_page(p: String) -> void:
 
 func back_page() -> void:
 	capturing = ""; pm_sel = ""; sfx.play("back"); check_custom()
-	var parent := {"settings": "main", "controls": "settings", "sound": "settings", "camera": "settings", "camera_dolly": "camera", "interface": "settings", "keys": "controls", "pad": "controls", "advanced": "controls", "perf": "settings", "perfmem": "perf", "ach": "main", "about": "main", "project": "about", "link": "about", "exit": "main"}
+	var parent := {"settings": "main", "controls": "settings", "sound": "settings", "camera": "settings", "camera_dolly": "camera", "interface": "settings", "keys": "controls", "pad": "controls", "advanced": "controls", "perf": "settings", "perfmem": "perf", "perfgfx": "perf", "ach": "main", "about": "main", "project": "about", "link": "about", "exit": "main"}
 	if page.begins_with("organ:"): page = "advanced"
 	elif page == "main": return
 	else: page = parent.get(page, "main")
@@ -683,6 +697,7 @@ func _page_title() -> String:
 		"interface": return "НАСТРОЙКИ › ИНТЕРФЕЙС"
 		"perf": return "НАСТРОЙКИ › ПРОИЗВОДИТЕЛЬНОСТЬ"
 		"perfmem": return "ПРОИЗВОДИТЕЛЬНОСТЬ › ПАМЯТЬ"
+		"perfgfx": return "ПРОИЗВОДИТЕЛЬНОСТЬ › ГРАФИКА"
 		"ach": return "ДОСТИЖЕНИЯ"
 		"about": return "ОБ ИГРЕ"
 		"project": return "ОБ ИГРЕ › О ПРОЕКТЕ"

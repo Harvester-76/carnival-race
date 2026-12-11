@@ -255,6 +255,14 @@ var next_cp := 0
 var race_t := 0.0
 var racing := false
 var interior_vis := true
+var interior_forced := false                                               # интерьер включён принудительно: активна кабина; при выходе — по настройке
+var sun_light: DirectionalLight3D
+var bot_engine_mats: Array = []                                             # три общих материала моторов ботов (смена анимации)
+var glow_static_shader: Shader                                              # статичные варианты моторов («Графика»): тот же текст без TIME
+var core_static_shader: Shader
+var blade_static_shader: Shader
+var flame_static_shader: Shader
+var core_lod_static_shader: Shader
 var shot_mode := false
 var soak := false                                                          # автотест: игрок повторяет полёт бота, графика настоящая
 var soak_bot := 0
@@ -520,7 +528,7 @@ const LEVEL_ROLL := [2.5, 1.5, 0.0, 0.0, 0.0]            # самовыравн�
 var prev_lvl := -1
 func _lvl() -> int: return clampi(int(cfg["level"]), 0, 4)
 const DEADZONES := [0.05, 0.08, 0.12, 0.18, 0.25]
-var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE}
+var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true}
 var static_mode := false
 var static_unavailable := false
 var static_track_verified := false
@@ -1729,6 +1737,13 @@ void fragment(){
 	core_lod_shader = Shader.new()                                             # ядро мотора: относительное положение вершины и ось — в вершинах (CUSTOM0, CUSTOM1)
 	core_lod_shader.code = core_shader.code.replace("instance uniform vec3 ctr = vec3(0.0);\ninstance uniform vec3 axis = vec3(0.0, 0.0, 1.0);\ninstance uniform float rad = 0.0;\nvarying vec3 lp;\nvoid vertex(){ lp = VERTEX; }", "varying vec3 lp; varying vec3 ctr; varying vec3 axis; varying float rad;\nvoid vertex(){ lp = VERTEX; ctr = CUSTOM0.xyz; axis = CUSTOM1.xyz; rad = CUSTOM1.w; }")
 	if core_lod_shader.code == core_shader.code or marker_lod_shader.code == marker_shader.code: push_error("LOD: не собрались шейдеры дальней модели — изменился текст исходных шейдеров")
+	glow_static_shader = Shader.new(); glow_static_shader.code = glow_shader.code.replace("TIME", "0.0")                        # «Графика»: анимация моторов выключена — та же картинка без мерцания и «углей»
+	core_static_shader = Shader.new(); core_static_shader.code = core_shader.code.replace("TIME", "0.0")
+	blade_static_shader = Shader.new(); blade_static_shader.code = blade_shader.code.replace("TIME", "0.0")
+	flame_static_shader = Shader.new(); flame_static_shader.code = flame_shader.code.replace("TIME", "0.0")
+	core_lod_static_shader = Shader.new(); core_lod_static_shader.code = core_lod_shader.code.replace("TIME", "0.0")
+	for sv in [[glow_static_shader, glow_shader], [core_static_shader, core_shader], [blade_static_shader, blade_shader], [flame_static_shader, flame_shader], [core_lod_static_shader, core_lod_shader]]:
+		if (sv[0] as Shader).code == (sv[1] as Shader).code: push_error("GFX: статичный вариант мотора не собрался — изменился текст исходного шейдера")
 
 func _build_world() -> void:
 	var env := Environment.new()
@@ -1742,8 +1757,9 @@ func _build_world() -> void:
 	if "nofog" in OS.get_cmdline_user_args(): env.fog_enabled = false
 	var we := WorldEnvironment.new(); we.environment = env; add_child(we); world_env = env
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-40, 35, 0); sun.light_color = Color(1.0, 0.9, 0.75)
-	sun.light_energy = 1.3; sun.shadow_enabled = true; sun.directional_shadow_max_distance = 600.0; add_child(sun)
+	sun.light_energy = 1.3; sun.shadow_enabled = bool(cfg.get("gfx_shadows", true)); sun.directional_shadow_max_distance = 600.0; add_child(sun)
 	sky_controller.bind_sun_light(sun)
+	sun_light = sun
 	terr_mat = TERRAIN_MATERIAL_FACTORY.create_material(TERRAIN_LAYER_STACK)
 	terr_mat.set_shader_parameter("sun_direction_world", sun.global_basis.z.normalized())     # тени от карнизов пластов в шейдере считают от направления солнца
 
@@ -2128,6 +2144,7 @@ func _spawn_bots() -> void:                                                  # �
 			var is_int := nm.begins_with("SM_Cabin") or nm.begins_with("SM_Cargo") or nm.begins_with("SM_Corridor") or nm.begins_with("SM_Room")
 			if (is_int and evo_mode) or nm.begins_with("SM_HexPlate") or nm.begins_with("SM_Hull_Body_LOD1"):                 # интерьер у ботов виден в катсцене и при обгонах; в обучении (без картинки) убираем
 				n.queue_free(); continue
+			if is_int and not bool(cfg.get("gfx_interior", true)): n.visible = false                   # «Графика»: интерьер выключен
 			var mi := n as MeshInstance3D
 			for ch in _mesh_children(n): ch.queue_free()
 			_fix_materials(mi, btex)
@@ -2167,6 +2184,9 @@ func _spawn_bots() -> void:                                                  # �
 		var lodn := _lod_attach(rb, vkey, vspec, bhalos)                       # упрощённая модель для дальних дистанций ({} = рисуется полной)
 		add_child(rb)
 		rb.global_transform = Transform3D(Basis.IDENTITY, _grid_pos(slot, cols))
+		if not bool(cfg.get("gfx_hull_detail", true)):
+			for n in rb.get_children():
+				if n is MeshInstance3D and String(n.name) == "SM_Hull_Body": _set_hull_mesh(n as MeshInstance3D, false)      # «Графика»: упрощённый корпус (com и коллизия уже посчитаны)
 		var gg := _bot_genes(i)
 		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()], "lod": lodn})
 
@@ -2661,6 +2681,9 @@ func _build_ship() -> void:
 	ship.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; ship.center_of_mass = (ship.get_node("SM_Hull_Body") as Node3D).position + aabb.get_center() * ship_sc
 	ship.can_sleep = false; ship.continuous_cd = true
 	ship.contact_monitor = true; ship.max_contacts_reported = 4      # удар = настоящее касание; торможение двигателями ударом не считается
+	if not bool(cfg.get("gfx_hull_detail", true)) and ship.has_node("SM_Hull_Body"):
+		_set_hull_mesh(ship.get_node("SM_Hull_Body") as MeshInstance3D, false)                 # «Графика»: упрощённый корпус (com уже посчитан)
+	interior_vis = bool(cfg.get("gfx_interior", true)); _apply_interior()
 	if ship_id == 1:                                                           # «Фрея»: два мотора дымят уже со старта
 		for nm2 in ["SM_Engine_Shunt_Bot_L", "SM_Engine_TakeOff_Back_L2"]:
 			if engines.has(nm2): _spark_fx(ship, engines[nm2]["pos"], Vector3.UP, 0.0, 0.4, false)
@@ -2805,7 +2828,8 @@ func _lod_material(cls: String, tpl: Material) -> Material:                  # �
 		var mk := cls + ":" + str(tpl.get_instance_id())
 		if not lod_mats.has(mk):
 			var lm := tpl.duplicate() as ShaderMaterial
-			lm.shader = core_lod_shader if cls == "core" else marker_lod_shader
+			lm.shader = (core_lod_shader if bool(cfg.get("gfx_engine_anim", true)) else core_lod_static_shader) if cls == "core" else marker_lod_shader
+			if cls == "core": lm.set_meta("anim_kind", "core_lod")
 			lod_mats[mk] = lm
 		return lod_mats[mk]
 	return tpl
@@ -2903,16 +2927,17 @@ func _setup_engine(mi: MeshInstance3D) -> void:
 	for i in mi.mesh.get_surface_count():
 		var m := mi.mesh.surface_get_material(i)
 		if m == null: continue
+		var anim := bool(cfg.get("gfx_engine_anim", true))
 		if m.resource_name == "MAT_Engine_Glow":
-			var sm := ShaderMaterial.new(); sm.shader = glow_shader; mi.set_surface_override_material(i, sm); mats.append(sm)
+			var sm := ShaderMaterial.new(); sm.shader = glow_shader if anim else glow_static_shader; mi.set_surface_override_material(i, sm); mats.append(sm); sm.set_meta("anim_kind", "glow")
 		elif m.resource_name == "MAT_Engine_Core":
-			var sm := ShaderMaterial.new(); sm.shader = core_shader; mi.set_surface_override_material(i, sm); mats.append(sm); _core_instance_params(mi, i)
-			var bl := ShaderMaterial.new(); bl.shader = blade_shader; mi.material_overlay = bl; mats.append(bl)
+			var sm := ShaderMaterial.new(); sm.shader = core_shader if anim else core_static_shader; mi.set_surface_override_material(i, sm); mats.append(sm); _core_instance_params(mi, i); sm.set_meta("anim_kind", "core")
+			var bl := ShaderMaterial.new(); bl.shader = blade_shader if anim else blade_static_shader; mi.material_overlay = bl; mats.append(bl); bl.set_meta("anim_kind", "blade")
 	var pivot := Node3D.new(); pivot.position = noz; mi.add_child(pivot)
 	var cone := CylinderMesh.new(); cone.top_radius = 0.0; cone.bottom_radius = 1.0; cone.height = 1.0
 	cone.radial_segments = 24; cone.rings = 1; cone.cap_top = false; cone.cap_bottom = false
 	var fm := MeshInstance3D.new(); fm.mesh = cone; fm.position = Vector3(0, 0.5, 0); fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var smf := ShaderMaterial.new(); smf.shader = flame_shader; fm.material_override = smf; pivot.add_child(fm)
+	var smf := ShaderMaterial.new(); smf.shader = flame_shader if bool(cfg.get("gfx_engine_anim", true)) else flame_static_shader; fm.material_override = smf; pivot.add_child(fm); smf.set_meta("anim_kind", "flame")
 	if kind == "shunt" or kind == "nose": smf.set_shader_parameter("fast", 1.0)
 	if "flames" in OS.get_cmdline_user_args(): print("FLAME ", nm, " pos=", mi.transform * noz, " dir=", dir, " r=", snappedf(r, 0.01))
 	engines[nm] = {"kind": kind, "mi": mi, "pivot": pivot, "fmat": smf, "pos": mi.transform * c, "dir": dir, "r": r, "mats": mats, "cen": c, "ext": ab.size}
@@ -4389,6 +4414,7 @@ func _track_stats(dt: float) -> void:                                       # у
 	if parts.is_empty() and not p_boom: ui.grant("crash_total"); ui.ship_wrecked(ship_id)
 
 func _add_dent(po: Vector3, r: float) -> void:                            # вмятина на обшивке игрока (только вид: коллизии не меняются)
+	if not bool(cfg.get("gfx_hull_detail", true)): return                      # корпус упрощён: вмятин нет
 	var merged := false
 	for i in dents.size():
 		var d: Vector4 = dents[i]
@@ -4405,6 +4431,99 @@ func _add_dent(po: Vector3, r: float) -> void:                            # вм
 func _apply_interior() -> void:
 	for n in ship.get_children():
 		if n is MeshInstance3D and (n.name.begins_with("SM_Cabin") or n.name.begins_with("SM_Cargo") or n.name.begins_with("SM_Corridor") or n.name.begins_with("SM_Room")): n.visible = interior_vis
+
+# --- раздел «Графика» в настройках производительности: живые упрощения ради FPS ---
+func set_gfx_hull_detail(v: bool) -> void:
+	cfg["gfx_hull_detail"] = v; _apply_hull_detail(); _save_cfg()
+
+func _apply_hull_detail() -> void:                                          # корпус: детальный (вмятины) или упрощённый (в разы меньше полигонов)
+	var detailed := bool(cfg.get("gfx_hull_detail", true))
+	if ship.has_node("SM_Hull_Body"): _set_hull_mesh(ship.get_node("SM_Hull_Body") as MeshInstance3D, detailed)
+	for b in bots:
+		for n in (b["rb"] as RigidBody3D).get_children():
+			if n is MeshInstance3D and String(n.name) == "SM_Hull_Body": _set_hull_mesh(n as MeshInstance3D, detailed)
+
+func _set_hull_mesh(mi: MeshInstance3D, detailed: bool) -> void:
+	var full: Mesh = mi.get_meta("hull_full_mesh", mi.mesh)                     # исходный меш запоминаем при первой подмене
+	mi.set_meta("hull_full_mesh", full)
+	var target: Mesh = full if detailed else SHIP_LOD.decimate_mesh(full, SHIP_LOD.HULL_ERR_M)
+	if mi.mesh == target: return
+	mi.mesh = target
+	if not detailed:                                                           # на упрощённом корпусе вмятин нет
+		dents.clear()
+		for hm in hull_mats: (hm as ShaderMaterial).set_shader_parameter("dent_n", 0.0)      # hull_mats хранит материалы напрямую
+
+func set_gfx_interior(v: bool) -> void:
+	cfg["gfx_interior"] = v
+	interior_forced = false
+	interior_vis = v
+	_apply_interior()
+	_apply_bots_interior(v)
+	_save_cfg()
+
+func _apply_bots_interior(v: bool) -> void:
+	for b in bots:
+		for n in (b["rb"] as RigidBody3D).get_children():
+			if n is MeshInstance3D and not n.is_queued_for_deletion():
+				var nm := String(n.name)
+				if nm.begins_with("SM_Cabin") or nm.begins_with("SM_Cargo") or nm.begins_with("SM_Corridor") or nm.begins_with("SM_Room"): n.visible = v
+
+func set_gfx_engine_anim(v: bool) -> void:
+	cfg["gfx_engine_anim"] = v
+	_apply_engine_anim()
+	_save_cfg()
+
+func _shader_by_kind(kind: String, animated: bool) -> Shader:               # анимированный или статичный вариант по метке материала
+	match kind:
+		"glow": return glow_shader if animated else glow_static_shader
+		"core": return core_shader if animated else core_static_shader
+		"blade": return blade_shader if animated else blade_static_shader
+		"flame": return flame_shader if animated else flame_static_shader
+		"core_lod": return core_lod_shader if animated else core_lod_static_shader
+	return null
+
+func _apply_engine_anim() -> void:
+	var animated := bool(cfg.get("gfx_engine_anim", true))
+	var swap: Array = []
+	for e in engines.values():
+		for mt in e["mats"]: swap.append(mt)
+		swap.append(e["fmat"])
+		if is_instance_valid(e["mi"]) and (e["mi"] as MeshInstance3D).material_overlay != null: swap.append((e["mi"] as MeshInstance3D).material_overlay)
+	for mt in bot_engine_mats: swap.append(mt)
+	for mt in lod_mats.values(): swap.append(mt)
+	for mt in swap:
+		var sm := mt as ShaderMaterial
+		if sm == null or not sm.has_meta("anim_kind"): continue
+		var sh := _shader_by_kind(String(sm.get_meta("anim_kind")), animated)
+		if sh != null: sm.shader = sh
+
+func set_gfx_shadows(v: bool) -> void:
+	cfg["gfx_shadows"] = v
+	if sun_light != null: sun_light.shadow_enabled = v
+	_save_cfg()
+
+# Пресеты «Графики» — на основе замеров 2026-12-10 (ship_lod_check mode=gfx, 1600x900, корабль игрока в кадре, vsync снят):
+# Красиво 1439 отрисовок / 41.9 fps; Средне (корпус упрощён + без интерьера) 710; Быстро (всё) 459 / 49.2 fps (+17%).
+const GFX_PRESETS := [
+	{"name": "Красиво", "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true},
+	{"name": "Средне", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": true, "gfx_shadows": true},
+	{"name": "Быстро", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": false, "gfx_shadows": false}]
+
+func gfx_preset_index() -> int:                                             # какой пресет совпадает с текущими ключами; -1 = «Свой»
+	for i in GFX_PRESETS.size():
+		var ok := true
+		for k in ["gfx_hull_detail", "gfx_interior", "gfx_engine_anim", "gfx_shadows"]:
+			if bool((GFX_PRESETS[i] as Dictionary)[k]) != bool(cfg.get(k, true)): ok = false; break
+		if ok: return i
+	return -1
+
+func apply_gfx_preset(i: int) -> void:
+	if i < 0 or i >= GFX_PRESETS.size(): return
+	var p: Dictionary = GFX_PRESETS[i]
+	set_gfx_hull_detail(bool(p["gfx_hull_detail"]))
+	set_gfx_interior(bool(p["gfx_interior"]))
+	set_gfx_engine_anim(bool(p["gfx_engine_anim"]))
+	set_gfx_shadows(bool(p["gfx_shadows"]))
 
 func _cockpit_eye() -> Vector3:                                           # глаза пилота: по центру мостика над спинками кресел, в координатах корабля
 	var sn := ship.get_node_or_null("SM_Cabin_Seats") as MeshInstance3D
@@ -4491,13 +4610,17 @@ func _camera(dt: float) -> void:
 		cam.global_transform = Transform3D(Basis.IDENTITY, cp).looking_at(look - rgt * 46.0, Vector3.UP); return        # корабль смещён вправо от тёмной панели меню
 	if CAM_MODES[cam_mode] == "cockpit":                                     # вид из кабины: камера жёстко закреплена на корабле
 		_cam_dolly_cancel()
-		if not interior_vis: interior_vis = true; _apply_interior()
+		if not interior_vis and not interior_forced: interior_forced = true; interior_vis = true; _apply_interior()      # в кабине интерьер принудительно; настройка вернётся при выходе
 		var tgt := Vector2(-look_in.x * LOOK_YAW, -look_in.y * LOOK_PITCH)          # стик вправо — взгляд вправо, вверх — вверх
 		var kl := 1.0 - exp(-minf(dt, 0.1) * (9.0 if look_in.length() > 0.01 else 3.5))      # за стиком быстро, обратно к «вперёд» плавно
 		look_cur = look_cur.lerp(tgt, kl)
 		cam.global_transform = Transform3D(t.basis * Basis.from_euler(Vector3(look_cur.y, look_cur.x, 0.0), EULER_ORDER_YXZ), t * _cockpit_eye())
 		cam_snap = true; _cam_tail(dt); return
 	look_cur = Vector2.ZERO
+	if interior_forced:                                                          # вышли из кабины: интерьер по настройке
+		interior_forced = false
+		interior_vis = bool(cfg.get("gfx_interior", true))
+		_apply_interior()
 	var rel: Vector3; var look: Vector3; var up := t.basis.y
 	match CAM_MODES[cam_mode]:
 		"chase": rel = t.basis * Vector3(0, 22, 85); look = t * Vector3(0, 6, -60)

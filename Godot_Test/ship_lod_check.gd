@@ -136,13 +136,64 @@ func _bench() -> void:                                                        # 
 	print("BENCH_DONE")
 	quit(0)
 
+func _gfx() -> void:                                                          # режим mode=gfx: кадры корпуса крупным планом, затем полёт по фазам упрощений
+	main = load("res://main.tscn").instantiate()
+	root.add_child(main)
+	current_scene = main
+	while main.get("cam") == null: await process_frame
+	main.ui_shot = ""
+	DirAccess.make_dir_recursive_absolute(out)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)             # снять потолок 60 Гц: видно реальное время кадра
+	main.ui._show_state("hud")
+	main.start_t = 3600.0
+	main.racing = true
+	Engine.time_scale = 1.0
+	var ship: RigidBody3D = main.ship
+	ship.freeze = true; ship.collision_layer = 0
+	var base := Vector3(0.0, main.START_ALT + 40.0, 0.0)
+	ship.global_transform = Transform3D(Basis.IDENTITY, base)
+	main.hold_alt = base.y
+	for b in main.bots: ((b as Dictionary)["rb"] as RigidBody3D).visible = false   # замер стоимости корабля игрока и мира
+	while Engine.get_process_frames() < 100: await process_frame
+	main.ui_shot = "hatchcam"; main.cc_on = true; main.cc_fov = 70.0
+	main.cc_tf = Transform3D(Basis.IDENTITY, base + Vector3(30, 12, 66)).looking_at(base + Vector3(0, 2, -14), Vector3.UP)   # борт корпуса вблизи
+	main.ui.visible = false
+	for i in 8: await process_frame
+	await _shot("gfx_hull_full")
+	main.set_gfx_hull_detail(false)
+	for i in 8: await process_frame
+	await _shot("gfx_hull_simpl")
+	main.set_gfx_hull_detail(true)
+	main.cc_on = false; main.ui_shot = ""; main.ui.visible = true
+	var phases := [["A: всё как сейчас", {}], ["B: корпус упрощён", {"gfx_hull_detail": false}], ["C: без интерьера", {"gfx_interior": false}], ["D: без теней", {"gfx_shadows": false}], ["E: моторы статичные", {"gfx_engine_anim": false}], ["F: всё упрощено", {"gfx_hull_detail": false, "gfx_interior": false, "gfx_shadows": false, "gfx_engine_anim": false}]]
+	for ph in phases.size():
+		var ch: Dictionary = phases[ph][1]
+		main.set_gfx_hull_detail(bool(ch.get("gfx_hull_detail", true)))
+		main.set_gfx_interior(bool(ch.get("gfx_interior", true)))
+		main.set_gfx_engine_anim(bool(ch.get("gfx_engine_anim", true)))
+		main.set_gfx_shadows(bool(ch.get("gfx_shadows", true)))
+		for i in 4: await process_frame
+		var dts: Array[float] = []; var dcs: Array[float] = []
+		var ts := Time.get_ticks_msec()
+		while Time.get_ticks_msec() - ts < 8000:
+			await process_frame
+			dts.append(root.get_process_delta_time()); dcs.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+		dts.sort(); dcs.sort()
+		var slow := 0
+		for d in dts: if d > 0.033: slow += 1
+		print("GFX %s | fps=%.1f  кадр p50=%.1f p95=%.1f p99=%.1f мс  >33мс=%d/%d  draw_calls=%d" % [phases[ph][0], float(dts.size()) / 8.0, dts[dts.size() / 2] * 1000.0, dts[int(dts.size() * 0.95)] * 1000.0, dts[int(dts.size() * 0.99)] * 1000.0, slow, dts.size(), int(dcs[dcs.size() / 2])])
+	print("GFX_DONE")
+	quit(0)
+
 func _run() -> void:
 	var bi := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("out="): out = a.substr(4)
 		if a.begins_with("bot="): bi = int(a.substr(4))
-		if a == "mode=diag": await _diag(); return
-		if a == "mode=bench": await _bench(); return
+	var margs := " ".join(OS.get_cmdline_user_args())
+	if margs.contains("mode=diag"): await _diag(); return
+	if margs.contains("mode=bench"): await _bench(); return
+	if margs.contains("mode=gfx"): await _gfx(); return
 	DirAccess.make_dir_recursive_absolute(out)
 	main = load("res://main.tscn").instantiate()
 	root.add_child(main)
