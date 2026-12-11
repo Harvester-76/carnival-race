@@ -257,6 +257,7 @@ var racing := false
 var interior_vis := true
 var interior_forced := false                                               # интерьер включён принудительно: активна кабина; при выходе — по настройке
 var sun_light: DirectionalLight3D
+var sky_ctl
 var bot_engine_mats: Array = []                                             # три общих материала моторов ботов (смена анимации)
 var glow_static_shader: Shader                                              # статичные варианты моторов («Графика»): тот же текст без TIME
 var core_static_shader: Shader
@@ -530,7 +531,7 @@ const LEVEL_ROLL := [2.5, 1.5, 0.0, 0.0, 0.0]            # самовыравн�
 var prev_lvl := -1
 func _lvl() -> int: return clampi(int(cfg["level"]), 0, 4)
 const DEADZONES := [0.05, 0.08, 0.12, 0.18, 0.25]
-var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true}
+var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true}
 var static_mode := false
 var static_unavailable := false
 var static_track_verified := false
@@ -1750,9 +1751,11 @@ void fragment(){
 func _build_world() -> void:
 	var env := Environment.new()
 	var sky_controller := KARNAVAL_SKY_CONTROLLER.new()
+	sky_ctl = sky_controller
 	sky_controller.name = "KarnavalSkyController"
 	add_child(sky_controller)
 	env.background_mode = Environment.BG_SKY; env.sky = sky_controller.create_sky()
+	sky_ctl.set_simple(not bool(cfg.get("gfx_sky_clouds", true)))                              # «Графика»: выкл = простое небо
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.9
 	KARNAVAL_SKY_CONTROLLER.apply_fog_profile(env)
 	env.glow_enabled = true; env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
@@ -1764,6 +1767,7 @@ func _build_world() -> void:
 	sun_light = sun
 	terr_mat = TERRAIN_MATERIAL_FACTORY.create_material(TERRAIN_LAYER_STACK)
 	terr_mat.set_shader_parameter("sun_direction_world", sun.global_basis.z.normalized())     # тени от карнизов пластов в шейдере считают от направления солнца
+	terr_mat.set_shader_parameter("flat_colors", 0.0 if bool(cfg.get("gfx_terrain_textures", true)) else 1.0)   # «Графика»: выкл = однотонный рельеф
 
 func _region_rect() -> Rect2:                                             # прямоугольная область рельефа Static: охват трассы, срезок и тупиков + запас; за ней — плоскости дальнего поля
 	if static_runtime != null and static_runtime.region_rect.has_area(): return static_runtime.region_rect   # границы своей выпечки
@@ -4532,17 +4536,27 @@ func set_gfx_shadows(v: bool) -> void:
 	if sun_light != null: sun_light.shadow_enabled = v
 	_save_cfg()
 
+func set_gfx_terrain_textures(v: bool) -> void:                             # «Графика»: текстуры рельефа; выкл = однотонные цвета пластов
+	cfg["gfx_terrain_textures"] = v
+	if terr_mat != null: terr_mat.set_shader_parameter("flat_colors", 0.0 if v else 1.0)
+	_save_cfg()
+
+func set_gfx_sky_clouds(v: bool) -> void:                                   # «Графика»: обычное небо; выкл = градиент без облаков
+	cfg["gfx_sky_clouds"] = v
+	if sky_ctl != null: sky_ctl.set_simple(not v)
+	_save_cfg()
+
 # Пресеты «Графики» — на основе замеров 2026-12-10 (ship_lod_check mode=gfx, 1600x900, корабль игрока в кадре, vsync снят):
 # Красиво 1439 отрисовок / 41.9 fps; Средне (корпус упрощён + без интерьера) 710; Быстро (всё) 459 / 49.2 fps (+17%).
 const GFX_PRESETS := [
-	{"name": "Красиво", "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true},
-	{"name": "Средне", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": true, "gfx_shadows": true},
-	{"name": "Быстро", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": false, "gfx_shadows": false}]
+	{"name": "Красиво", "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true},
+	{"name": "Средне", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true},
+	{"name": "Быстро", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": false, "gfx_shadows": false, "gfx_terrain_textures": false, "gfx_sky_clouds": false}]
 
 func gfx_preset_index() -> int:                                             # какой пресет совпадает с текущими ключами; -1 = «Свой»
 	for i in GFX_PRESETS.size():
 		var ok := true
-		for k in ["gfx_hull_detail", "gfx_interior", "gfx_engine_anim", "gfx_shadows"]:
+		for k in ["gfx_hull_detail", "gfx_interior", "gfx_engine_anim", "gfx_shadows", "gfx_terrain_textures", "gfx_sky_clouds"]:
 			if bool((GFX_PRESETS[i] as Dictionary)[k]) != bool(cfg.get(k, true)): ok = false; break
 		if ok: return i
 	return -1
@@ -4554,6 +4568,8 @@ func apply_gfx_preset(i: int) -> void:
 	set_gfx_interior(bool(p["gfx_interior"]))
 	set_gfx_engine_anim(bool(p["gfx_engine_anim"]))
 	set_gfx_shadows(bool(p["gfx_shadows"]))
+	set_gfx_terrain_textures(bool(p["gfx_terrain_textures"]))
+	set_gfx_sky_clouds(bool(p["gfx_sky_clouds"]))
 
 func _cockpit_eye() -> Vector3:                                           # глаза пилота: по центру мостика над спинками кресел, в координатах корабля
 	var sn := ship.get_node_or_null("SM_Cabin_Seats") as MeshInstance3D

@@ -165,13 +165,15 @@ func _gfx() -> void:                                                          # 
 	await _shot("gfx_hull_simpl")
 	main.set_gfx_hull_detail(true)
 	main.cc_on = false; main.ui_shot = ""; main.ui.visible = true
-	var phases := [["A: всё как сейчас", {}], ["B: корпус упрощён", {"gfx_hull_detail": false}], ["C: без интерьера", {"gfx_interior": false}], ["D: без теней", {"gfx_shadows": false}], ["E: моторы статичные", {"gfx_engine_anim": false}], ["F: всё упрощено", {"gfx_hull_detail": false, "gfx_interior": false, "gfx_shadows": false, "gfx_engine_anim": false}]]
+	var phases := [["A: всё как сейчас", {}], ["B: корпус упрощён", {"gfx_hull_detail": false}], ["C: без интерьера", {"gfx_interior": false}], ["D: без теней", {"gfx_shadows": false}], ["E: моторы статичные", {"gfx_engine_anim": false}], ["F: рельеф однотонный", {"gfx_terrain_textures": false}], ["G: небо простое", {"gfx_sky_clouds": false}], ["H: всё упрощено", {"gfx_hull_detail": false, "gfx_interior": false, "gfx_shadows": false, "gfx_engine_anim": false, "gfx_terrain_textures": false, "gfx_sky_clouds": false}]]
 	for ph in phases.size():
 		var ch: Dictionary = phases[ph][1]
 		main.set_gfx_hull_detail(bool(ch.get("gfx_hull_detail", true)))
 		main.set_gfx_interior(bool(ch.get("gfx_interior", true)))
 		main.set_gfx_engine_anim(bool(ch.get("gfx_engine_anim", true)))
 		main.set_gfx_shadows(bool(ch.get("gfx_shadows", true)))
+		main.set_gfx_terrain_textures(bool(ch.get("gfx_terrain_textures", true)))
+		main.set_gfx_sky_clouds(bool(ch.get("gfx_sky_clouds", true)))
 		for i in 4: await process_frame
 		var dts: Array[float] = []; var dcs: Array[float] = []
 		var ts := Time.get_ticks_msec()
@@ -182,6 +184,8 @@ func _gfx() -> void:                                                          # 
 		var slow := 0
 		for d in dts: if d > 0.033: slow += 1
 		print("GFX %s | fps=%.1f  кадр p50=%.1f p95=%.1f p99=%.1f мс  >33мс=%d/%d  draw_calls=%d" % [phases[ph][0], float(dts.size()) / 8.0, dts[dts.size() / 2] * 1000.0, dts[int(dts.size() * 0.95)] * 1000.0, dts[int(dts.size() * 0.99)] * 1000.0, slow, dts.size(), int(dcs[dcs.size() / 2])])
+		if phases[ph][0].begins_with("F"): await _shot("phase_flat_terrain")
+		elif phases[ph][0].begins_with("G"): await _shot("phase_simple_sky")
 	print("GFX_DONE")
 	quit(0)
 

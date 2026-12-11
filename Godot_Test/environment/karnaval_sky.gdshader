@@ -9,6 +9,7 @@ uniform sampler2D cloud_ring_texture : source_color, filter_linear, repeat_disab
 
 group_uniforms Atmosphere;
 uniform vec3 sky_tint : source_color = vec3(1.0, 0.8, 0.48);
+uniform float simple_mode = 0.0;             // «Графика»: простое небо — градиент с дымкой, без облаков, кольца и звезды
 uniform float haze_strength : hint_range(0.0, 2.0, 0.01) = 0.65;
 uniform vec3 haze_color : source_color = vec3(0.95, 0.56, 0.27);
 uniform vec2 atmosphere_drift_velocity = vec2(0.0007, -0.0004);
@@ -137,12 +138,18 @@ void sky() {
 	uv.y = clamp(uv.y, 0.001, 0.999);
 	float vertical_light = 0.88 + 0.22 * smoothstep(-0.18, 0.82, view_dir.y);
 	vec3 base = texture(sky_base, uv).rgb * sky_tint * vertical_light;
-	vec2 noise_uv = view_dir.xz * vec2(1.5, 1.0) + vec2(0.5) + atmosphere_offset;
-	float noise_value = texture(atmosphere_noise, noise_uv).r;
+	float noise_value = 0.0;
 	float horizon = pow(1.0 - abs(view_dir.y), 3.2);
-	float haze = clamp(haze_strength * horizon * (0.82 + noise_value * 0.24), 0.0, 1.0);
-	vec3 color = mix(base, haze_color, haze * 0.48);
+	float haze = 0.0;
+	vec3 color = base;
+	if (simple_mode < 0.5) {                                             // простой режим: дальше только градиент с дымкой
+		vec2 noise_uv = view_dir.xz * vec2(1.5, 1.0) + vec2(0.5) + atmosphere_offset;
+		noise_value = texture(atmosphere_noise, noise_uv).r;
+		haze = clamp(haze_strength * horizon * (0.82 + noise_value * 0.24), 0.0, 1.0);
+		color = mix(base, haze_color, haze * 0.48);
+	}
 
+	if (simple_mode < 0.5) {
 	vec2 far_uv = cloud_uv(view_dir, cloud_far_repeats, cloud_far_offset, cloud_far_depth_km);
 	vec2 mid_uv = cloud_uv(view_dir, cloud_mid_repeats, cloud_mid_offset, cloud_mid_depth_km);
 	vec2 near_uv = cloud_uv(view_dir, cloud_near_repeats, cloud_near_offset, cloud_near_depth_km);
@@ -189,6 +196,8 @@ void sky() {
 			float visibility = 1.0 - smoothstep(0.12, 0.88, star_clouds);
 			color += star.rgb * star.a * star_intensity * visibility;
 		}
+	}
+
 	}
 
 	COLOR = color;

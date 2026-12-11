@@ -27,6 +27,9 @@ var _near_mask_image: Image
 var _ring_cloud_image: Image
 var _sun_visibility := 1.0
 
+func set_simple(v: bool) -> void:                                           # «Графика»: простое небо — градиент без облаков, кольца и звезды
+	if _material != null: _material.set_shader_parameter("simple_mode", 1.0 if v else 0.0)
+
 func create_sky() -> Sky:
 	_material = sky_material_template.duplicate(true) as ShaderMaterial
 	_far_mask_image = _get_mask_image("clouds_far_mask")

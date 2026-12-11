@@ -50,6 +50,7 @@ uniform vec3 sun_direction_world = vec3(0.4394, 0.6428, 0.6275);   // towards th
 uniform sampler2DArray layer_albedo_array : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray layer_height_array : filter_linear_mipmap, repeat_enable;
 uniform sampler2D layer_params : filter_nearest;
+uniform float flat_colors = 0.0;               // «Графика»: однотонный рельеф — цвет пласта из колонки 0 параметров, без текстур, параллакса и затенения кромок
 
 varying vec3 world_position;
 varying vec3 world_normal;
@@ -210,6 +211,13 @@ vec4 sample_layer(int layer, vec3 p, vec3 n, vec3 view_world, float cam_dist, ou
 
 	vec4 tint = layer_param(layer, 0);
 	vec4 info = layer_info(layer);
+	if (flat_colors > 0.5) {                                             // однотонный рельеф: цвет страта и всё
+		mapped_normal = n;
+		// tint — множитель поверх текстуры, поэтому однотонный цвет = tint × средний цвет карты
+		// (textureLod на последнем мипе — это 1x1, то есть среднее). У текстур без карты среднее = белый.
+		vec3 avg = textureLod(layer_albedo_array, vec3(0.5, 0.5, float(layer)), 20.0).rgb;
+		return vec4(tint.rgb * avg, info.g);
+	}
 	vec4 height_info = layer_height_info(layer);
 	float scale = max(info.r, 0.000001);
 	float roughness = info.g;
@@ -390,7 +398,7 @@ void fragment() {
 
 	// Macro colour drift on textured layers only: hides the repeat and gives the
 	// rock regions instead of one flat tint everywhere.
-	if (textured > 0.001 && macro_variation > 0.0) {
+	if (flat_colors < 0.5 && textured > 0.001 && macro_variation > 0.0) {
 		float mn = macro_noise(world_position);
 		vec3 drift = mix(vec3(1.10, 0.88, 0.80), vec3(0.94, 1.06, 0.98), smoothstep(0.25, 0.75, mn));
 		float value = mix(1.0 - macro_variation, 1.0 + macro_variation, mn);
@@ -402,7 +410,7 @@ void fragment() {
 
 	// Beds: horizontal erosion bands on cliffs and slopes only (flat ground keeps its tint).
 	float steep = 1.0 - flat_surface;
-	if (steep > 0.001 && (bed_bevel > 0.0 || bed_darkening > 0.0 || bed_shadow > 0.0)) {
+	if (flat_colors < 0.5 && steep > 0.001 && (bed_bevel > 0.0 || bed_darkening > 0.0 || bed_shadow > 0.0)) {
 		vec4 bed = bed_lookup();
 		// Positive slope = the wall steps back going up: the connecting face looks up (lit ledge).
 		// Negative = it steps out going up: the face looks down (shadowed overhang).
