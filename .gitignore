@@ -21,3 +21,10 @@ Base ship/renders/
 # Большой готовый статический экспорт (исходники и остальные исследования experiments/ сохраняются в Git).
 /Godot_Test/experiments/full_static_track_seed11_650km/
 /Godot_Test/experiments/full_static_track_seed11_650km.zip
+
+# Каталоги tools игнорируются глобальным gitignore (~/.gitignore_global: tools).
+# Точечно возвращаем вынесенные файлы, которые должны попасть в репозиторий:
+!Godot_Test/tools/
+Godot_Test/tools/*
+!Godot_Test/tools/dev_harness.gd
+!Godot_Test/tools/dev_harness.gd.uid

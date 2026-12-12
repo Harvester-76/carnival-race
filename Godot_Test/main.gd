@@ -15,6 +15,8 @@ const CARNIVAL_ATMOSPHERE := preload("res://physics/carnival_atmosphere.gd")
 const CARNIVAL_AERODYNAMICS := preload("res://physics/carnival_aerodynamics.gd")
 const SHIP_CATALOG_SCRIPT := preload("res://ship_catalog.gd")
 const SHIP_LOD := preload("res://ship_lod.gd")                                # упрощённые модели дальних соперников (ships/base/lod, tools/bake_ship_lod.gd)
+const DEV_HARNESS := preload("res://tools/dev_harness.gd")                    # автотесты (soak/speedtest/ram/uishot) вынесены из main.gd
+const C := preload("res://config/game_config.gd")                             # константы игры — в config/game_config.gd
 var AERO_PROFILE: Dictionary = CARNIVAL_AERODYNAMICS.DEFAULT_PROFILE.duplicate(true)
 var BOT_AERO_PROFILE: Dictionary = CARNIVAL_AERODYNAMICS.DEFAULT_PROFILE.duplicate(true)
 var ship_profiles: Array[Dictionary] = []
@@ -24,43 +26,24 @@ const TERRAIN_MATERIAL_FACTORY := preload("res://terrain/terrain_material_factor
 const TERRAIN_LAYER_STACK := preload("res://terrain/canyon_terrain_stack.tres")
 const TERRAIN_NOISE := preload("res://terrain_noise.gd")
 const KARNAVAL_SKY_CONTROLLER := preload("res://environment/karnaval_sky_controller.gd")
-const DETACH_PREFIX := ["SM_Engine_", "SM_Wing_", "SM_Spotlight_", "SM_Glass_", "SM_Hatch_", "SM_Foot_"]
 const CAM_MODES := ["chase", "far", "side", "free", "right", "cockpit"]
 const CAM_NAMES := ["Сзади", "Далеко сзади", "Сбоку слева", "Облёт корабля", "Сбоку справа", "От первого лица"]
-const MASS := 40000.0
 # Корабли-участники из книг (порядок от сильнейшего бота к слабейшему): Космоолухи-4 «Космотехнолухи», Космоолухи-9 «Киберканикулы»
-const BOT_NAMES := ["Галлюцинация", "Долгоносик", "Звездолов", "Маленькое Стремительное Копье", "Аргамак", "Семикрылый", "Золотая рыбка", "Ломовой Пегас", "Каракатица", "Любовница шторма", "Бешеный Самовар"]
 const G := 9.8
 var ship_names: Array[String] = []
-const NOSE_ENG := "SM_Engine_Shunt_Nose"
-const NOSE_BRAKE := 0.5                                 # торможение носовым маневровым: доля от максимального ускорения тяговых
-const SHIP_SLOGANS := ["Стартует последним, а ставят на него первым", "Мы же Команда, верно?! — КОМАНДА!", "Молодая щучка среди карасей", "Транспортник с лицензией на лазерные пушки"]
-const SHIP_DESC := ["Транспортник Стрелка, фаворит списка. Козыря избили накануне гонки, за штурвалом Тед «Гризли».", "Пятьдесят метров металлолома, доставшиеся Натану от деда: подёргивается и вздыхает, как старая ломовая лошадь, зато движок отлажен идеально.", "Переоборудованный транспортник Тощего Грэга: узкий обтекаемый корпус с «зубами»-выступами и отличные движки. Носовой маневровый на кронштейне направлен вперёд и тормозит корабль на форсаже.", "Грузовой транспортник капитана Юрия Гибульского с лицензией на лазерные пушки. Экипаж из пяти человек; корпус шире и тяжелее, чем у соперников, и отбиваться корабль не умеет."]
 var ship_id := 0
 var ship_mass_kg := 40000.0
 var bot_mass_kg := 40000.0                 # масса ботов из базового профиля (боты — общий корпус, а не корабль игрока)
 var bot_tune := {}                         # моторные константы ботов: снимок базового профиля до наложения моторов корабля игрока
 var ship_sc := 1.0
 var hull_pos0 := Vector3.ZERO                       # положение корпуса в исходных (не масштабированных) координатах модели
-const GRID_ROWS := 2          # рядов по высоте (в книге шесть при ~60 кораблях; у нас кораблей мало, поэтому два)
-const GRID_DX := 300.0         # шаг между кораблями в ряду, м (центр каньона x = 0)
 const GRID_DY := 120.0         # шаг между рядами по высоте, м
 var player_start := Vector3(0.0, 1700.0, 0.0)
-func _grid_pos(slot: Vector2i, cols: int) -> Vector3: return Vector3((float(slot.x) - float(cols - 1) * 0.5) * GRID_DX, START_ALT + GRID_DY * float(slot.y), 0.0)
+func _grid_pos(slot: Vector2i, cols: int) -> Vector3: return Vector3((float(slot.x) - float(cols - 1) * 0.5) * C.GRID_DX, START_ALT + GRID_DY * float(slot.y), 0.0)
 const START_ALT := 1700.0     # старт над вторым ярусом (полка на ~1100 м), а не в русле
 const PLATEAU_Y := 5500.0
-const RING_GAP := 1500.0
-const MAX_SPEED := 2300.0   # УСТАРЕВШАЯ неиспользуемая константа; действующий лимит задаётся tuning.json: max_speed (3200 м/с)
-const TILE := 1000.0
 const GCELL := 500.0
 const INFL := 7500.0        # дальше этого от трассы только плато
-const WIDTH_SCALE := 2.5    # ширина каньона (1.0 = базовая)
-const LOD0_R := 3500.0
-const LOD1_R := 14000.0
-const LOD2_FAR := 15000.0         # радиус грубых плиток вокруг дальних точек пути (7, 12 и 20 с полёта): видно трассу далеко вперёд
-const AHEAD_T := [1.0, 2.0, 3.5, 7.0, 12.0, 20.0]
-const LOD2_R := 24000.0          # очень грубый уровень (шаг 250 м, без коллизии) — далёкий горизонт
-const LOD0_AHEAD := 2200.0       # радиус подробных плиток вокруг упреждающих точек впереди по трассе
 
 var diagnostic_max_speed_override := 0.0
 
@@ -88,8 +71,6 @@ var ship_sfx: ShipSfx
 var start_frozen := false                   # корабль заморожен до старта гонки
 var look_in := Vector2.ZERO                 # правый стик геймпада: осмотр из кабины (в этом виде стик не управляет маневровыми)
 var look_cur := Vector2.ZERO                # текущий поворот головы: x — влево/вправо, y — вверх/вниз (рад)
-const LOOK_YAW := 1.5
-const LOOK_PITCH := 0.6
 var gravity_on := true
 var assist := true
 var scheme := 0              # 0 = один джойстик маневровых + гироскоп, 1 = два джойстика (левое/правое крыло), физика без гироскопа
@@ -97,14 +78,11 @@ var hud: Label
 var ui: CanvasLayer
 var music: Node
 const INTRO_T := 27.465            # момент старта кораблей в треке Retribution (вступление: 0–21 с катсцена, 21–27.465 с отсчёт)
-const INTRO_CUT := 21.0
-const INTRO_SKIP_LEFT := 3.0       # пропуск катсцены перематывает на момент, когда в обратном отсчёте горит «3» (за 3 с до старта)
 const INTRO_SLIDE_T := 10.33       # начало катсцены — слайдшоу из видов каньона (0…10.33 с трека); дальше общий план решётки со схемой трассы, с 13.757 с — пролёты как раньше
 const INTRO_CUTS := [4.1, 8.11, INTRO_SLIDE_T]   # склейки слайдов (на акцентах вступления): затемнение по 0,15 с с каждой стороны
 var intro_on := false
 var world_env: Environment
 var plateau_plane: MeshInstance3D        # дальнее поле Static: четыре плоскости из материала рельефа за границей прямоугольной области трассы (статичны, без отверстий)
-const FOG_BASE := 0.00003
 var intro_skipped := false
 var intro_seen := false
 var intro_late: Array = []         # опоздавшие: на общем плане въезжают в свои места сетки [{i, slot, from, t0, dur}]
@@ -112,13 +90,13 @@ var intro_slide_geo := {}          # геометрия слайдов (кром
 var intro_fade: ColorRect
 func skip_intro() -> void:                                                  # пропуск катсцены: музыка перематывается на момент, когда в отсчёте «3»
 	intro_skipped = true
-	music.seek_intro(INTRO_T - INTRO_SKIP_LEFT); cam_snap = true; intro_picks = []
+	music.seek_intro(INTRO_T - C.INTRO_SKIP_LEFT); cam_snap = true; intro_picks = []
 	_intro_late_reset()
 	if intro_fade != null: intro_fade.visible = false
 	if Input.is_action_just_pressed("assist"): assist = not assist         # A на геймпаде — и пропуск, и стабилизация: нажатие не должно выключать стабилизацию
-	if world_env != null: world_env.fog_density = FOG_BASE
+	if world_env != null: world_env.fog_density = C.FOG_BASE
 var cam_snap := false
-func in_cutscene() -> bool: return intro_on and start_t > INTRO_T - INTRO_CUT
+func in_cutscene() -> bool: return intro_on and start_t > INTRO_T - C.INTRO_CUT
 func intro_t() -> float: return INTRO_T - start_t if in_cutscene() else 99.0
 func intro_sliding() -> bool: return in_cutscene() and INTRO_T - start_t < INTRO_SLIDE_T     # идут кадры каньона (заголовки соперников скрыты)
 func intro_map_t() -> float:                                                  # секунды с начала общего плана решётки (по ним живёт схема трассы); вне катсцены 99
@@ -237,9 +215,6 @@ var prev_v_c := Vector3.ZERO
 var accel_vec_s := Vector3.ZERO
 var prev_vel := Vector3.ZERO                # скорость прошлого кадра: по её изменению определяется, с какой стороны был удар
 var acc_s := 0.0                                                            # сглаженное ускорение корабля, м/с²: тряска камеры включается только выше порога
-const SHAKE_ACC0 := 500.0                                                   # начало тряски (~51 g) у «Фреи»
-const SHAKE_ACC1 := 1300.0                                                  # полная тряска (~133 g)
-const SHAKE_HEALTH_MIN := 0.4                                               # порог у полностью разбитого корабля = 40% от исправного
 var health_w0 := 0.0                                                        # суммарный вес деталей целого корабля
 
 func part_weight(nm: String) -> float: return 2.0 if (nm.begins_with("SM_Engine_") or nm.begins_with("SM_Wing_")) else 1.0
@@ -308,9 +283,6 @@ var marker_shader: Shader                                                  # о�
 var blade_shader: Shader                                                    # свет внутри мотора на стенках лопастей (оверлей поверх корпуса мотора)
 var core_lod_shader: Shader                                                 # те же два шейдера для слитой дальней модели: центр и ось ядра, центры ореолов записаны в вершины
 var marker_lod_shader: Shader
-const LOD1_M := 700.0                                                       # дальше этого соперник рисуется упрощённой моделью (метры на длину корпуса «Третьего шанса»; на 700 м он ~15 пикселей)
-const LOD_SIZE0 := 82.0                                                         # длина внешних деталей «Третьего шанса» (объединение мешей дальней модели)
-const LOD_HYST := 0.9                                                       # обратно к полной модели — только подойдя на 10% ближе: на границе нет дрожания
 var lod_mats := {}                                                          # общие для всех ботов материалы дальней модели
 var lod_warned := false
 var engines := {}            # имя -> {kind, mi, flame, fmat, pos, mats}
@@ -332,12 +304,12 @@ func ship_slogan(i: int) -> String:                                        # с�
 	if i >= 0 and i < ship_profiles.size():
 		var s := String(ship_profiles[i].get("slogan", ""))
 		if s != "": return s
-	return SHIP_SLOGANS[i] if i >= 0 and i < SHIP_SLOGANS.size() else ""
+	return C.SHIP_SLOGANS[i] if i >= 0 and i < C.SHIP_SLOGANS.size() else ""
 func ship_desc(i: int) -> String:
 	if i >= 0 and i < ship_profiles.size():
 		var d := String(ship_profiles[i].get("desc", ""))
 		if d != "": return d
-	return SHIP_DESC[i] if i >= 0 and i < SHIP_DESC.size() else ""
+	return C.SHIP_DESC[i] if i >= 0 and i < C.SHIP_DESC.size() else ""
 func ship_menu_pic(i: int) -> Texture2D:                                   # портрет для карточки меню: путь из профиля, null если нет
 	if i >= 0 and i < ship_profiles.size():
 		var p := String(ship_profiles[i].get("menu_pic", ""))
@@ -429,7 +401,6 @@ func _log_row(ctrl: Dictionary) -> void:
 	log_ev = ""
 	log_n += 1
 	if log_n % 40 == 0: log_f.flush()
-const CFG_PATH := "user://controls.cfg"
 # Переназначаемые клавиши клавиатуры: [id, название, клавиша по умолчанию]
 const KEYBIND := [
 	["thr", "Газ (тяговые)", KEY_W], ["lift_up", "Взлётные: форсаж", KEY_SPACE], ["lift_down", "Взлётные: замедление", KEY_CTRL],
@@ -440,7 +411,6 @@ const KEYBIND := [
 	["look_left", "Взгляд влево (из кабины)", KEY_N], ["look_right", "Взгляд вправо (из кабины)", KEY_M], ["look_up", "Взгляд вверх (из кабины)", KEY_B], ["look_down", "Взгляд вниз (из кабины)", KEY_COMMA],
 	["cam", "Камера", KEY_V], ["assist", "Стабилизация вращения", KEY_T], ["grav", "Гравитация", KEY_G], ["motors", "Моторы: вкл/выкл", KEY_S], ["interior", "Интерьер", KEY_H], ["lights", "Прожекторы и габариты", KEY_P],
 	["detach", "Оторвать деталь", KEY_X], ["boom", "Оторвать всё", KEY_Z], ["reset", "Сброс на старт", KEY_R], ["unstick", "Вернуть на трассу (+20 с)", KEY_Y]]
-const KEY_ACTIONS := ["cam", "assist", "grav", "motors", "interior", "lights", "detach", "boom", "reset", "unstick"]   # из них часть идёт через InputMap
 var keys := {}                                                # id -> physical keycode
 # кнопки/оси геймпада: [id, название, привязка по умолчанию, вид: "m" = стик/курок/кнопка, "b" = только кнопка]
 const PADBIND := [
@@ -452,11 +422,10 @@ const PADBIND := [
 	["assist", "Стабилизация вращения", {"t": "b", "i": JOY_BUTTON_A, "s": 1}, "b"], ["detach", "Оторвать деталь", {"t": "b", "i": JOY_BUTTON_X, "s": 1}, "b"],
 	["cam", "Камера", {"t": "b", "i": JOY_BUTTON_RIGHT_STICK, "s": 1}, "b"], ["motors", "Моторы: вкл/выкл", {"t": "b", "i": JOY_BUTTON_DPAD_RIGHT, "s": 1}, "b"], ["interior", "Интерьер", {"t": "b", "i": JOY_BUTTON_BACK, "s": 1}, "b"], ["lights", "Прожекторы и габариты", {"t": "b", "i": JOY_BUTTON_DPAD_LEFT, "s": 1}, "b"],
 	["scheme", "Схема геймпада 1/2", {"t": "b", "i": JOY_BUTTON_Y, "s": 1}, "b"]]
-const PAD_BTN_NAMES := ["A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3", "LB", "RB", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →"]
 var pad := {}                                                 # id -> {t: "a"|"b", i: индекс, s: знак}
 
 func pad_name(b: Dictionary) -> String:
-	if b["t"] == "b": return PAD_BTN_NAMES[int(b["i"])] if int(b["i"]) < PAD_BTN_NAMES.size() else "кнопка %d" % int(b["i"])
+	if b["t"] == "b": return C.PAD_BTN_NAMES[int(b["i"])] if int(b["i"]) < C.PAD_BTN_NAMES.size() else "кнопка %d" % int(b["i"])
 	var i := int(b["i"]); var s := int(b["s"])
 	match i:
 		0: return "Л. стик ←" if s < 0 else "Л. стик →"
@@ -508,32 +477,16 @@ func _kd(id: String) -> float:
 	return 1.0 if Input.is_physical_key_pressed(keys[id]) else 0.0
 
 func apply_keys() -> void:                                    # действия InputMap берут клавиши из keys
-	for a in KEY_ACTIONS:
+	for a in C.KEY_ACTIONS:
 		if not InputMap.has_action(a): continue
 		for ev in InputMap.action_get_events(a): if ev is InputEventKey: InputMap.action_erase_event(a, ev)
 		var e := InputEventKey.new(); e.physical_keycode = keys[a]; InputMap.action_add_event(a, e)
 	apply_pad()
-const MENU_ITEMS := [
-	["inv_lx", "Левый стик, влево-вправо (рыскание): инвертировать"],
-	["inv_ly", "Левый стик, вверх-вниз (тангаж): инвертировать"],
-	["inv_rx", "Правый стик, влево-вправо (отдача вбок): инвертировать"],
-	["inv_ry", "Правый стик, вверх-вниз (отдача вперёд-назад): инвертировать"],
-	["swap_roll", "Крен: поменять местами LB и RB"],
-	["inv_kb_pitch", "Клавиатура: инвертировать тангаж (стрелки вверх/вниз)"],
-	["level", "Уровень сложности управления (Салага … Киборг)"],
-	["scheme", "Схема геймпада (1 = всё через хвост, 2 = два джойстика)"],
-	["deadzone", "Мёртвая зона стиков"],
-	["tech", "Технический экран моторов и кривых: клавиша F6"]]
-const MENU_NUM := {}
 const LEVEL_NAMES := ["Турист", "Дальнобойщик", "Любимец букмекеров", "Ветеран", "Киборг"]
 const LEVEL_TAGS := ["Случайно попал на трассу", "Честный работяга с опытом дальних перелётов", "Ставки один к трём!", "Видел всякое", "Ощущает корабль, как продолжение своего тела"]
 # гашение «неносовой» инерции: [вбок, вверх-вниз, усиление при тяге главных], 1/с; Ветеран = как раньше; Киборг = как Ветеран, но без помощи
-const LEVEL_SLIP := [[4.0, 4.0, 2.0], [0.25, 0.25, 1.0], [0.05, 0.05, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]     # Дальнобойщик = прежний Любимец (на полной тяге τ = 2 с), Любимец в 5 раз слабее (τ = 10 с); было 2.5 и 1.2
-const LEVEL_DAMP := [3.0, 2.0, 1.0, 1.0, 1.0]           # множитель гашения вращения стабилизацией: Турист и Дальнобойщик быстрее останавливают вращение
-const LEVEL_ROLL := [2.5, 1.5, 0.0, 0.0, 0.0]            # самовыравнивание по крену (Салага, Ученик), 1/с
 var prev_lvl := -1
 func _lvl() -> int: return clampi(int(cfg["level"]), 0, 4)
-const DEADZONES := [0.05, 0.08, 0.12, 0.18, 0.25]
 var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true}
 var static_mode := false
 var static_unavailable := false
@@ -586,9 +539,6 @@ var unstick_n := 0
 var unstick_cd := 0.0
 var msg_t := 0.0
 var msg_txt := ""
-const UNSTICK_PENALTY := 20.0                                               # штраф к времени за возврат на трассу
-const UNSTICK_MAX := 3
-const UNSTICK_BACK := 250.0                                                 # возвращаем назад по трассе: прогресс не выигрывается
 var rim_t := 0.0
 var dsq_t := 0.0
 var p_last_s := -1.0
@@ -614,8 +564,6 @@ var chunk_jobs := {}
 var chunk_data := {}
 var chunk_mutex := Mutex.new()
 
-const GENE_R := {"v_max": [800.0, 3600.0], "lat_acc": [60.0, 600.0], "a_cap": [150.0, 1500.0], "look_k": [1.0, 4.0], "look_min": [500.0, 3000.0], "a_gain": [0.6, 4.0], "align_lo": [0.3, 0.9], "att_gain": [0.8, 4.0], "alt_pref": [0.0, 1.0], "alt_free": [0.0, 1.0], "clear_m": [100.0, 600.0], "lane": [-700.0, 700.0], "apex": [0.0, 1.0], "sep_w": [0.0, 3.0], "bank": [0.0, 1.0], "bank_max": [0.3, 1.45], "bank_scale": [50.0, 600.0], "lift_brake": [0.0, 0.0], "avoid": [0.0, 2.0], "route": [0.0, 1.0]}
-const GENE_DEF := {"v_max": 1400.0, "lat_acc": 130.0, "a_cap": 350.0, "look_k": 2.5, "look_min": 900.0, "a_gain": 1.2, "align_lo": 0.7, "att_gain": 1.2, "alt_pref": 0.5, "alt_free": 0.0, "clear_m": 220.0, "lane": 0.0, "apex": 0.3, "sep_w": 1.0, "bank": 0.0, "bank_max": 0.9, "bank_scale": 200.0, "lift_brake": 0.0, "avoid": 0.0, "route": 0.5}
 var track_seed := 0           # 0 = нарисованная трасса, N>0 = генератор trackgen.gd (с len=N — открытая трасса заданной длины)
 var evo_mode := false
 var genes_path := ""
@@ -631,17 +579,11 @@ var seg_sb := PackedFloat32Array()
 var seg_path := PackedInt32Array()
 var seg_grid_paths := {}                 # ID маршрутов в ячейке: объединяем перекрывающиеся коридоры
 var branches: Array = []                   # рукава-объезды: {"pts","s","in","out"}; путь 1..N; s у точек = s главного пути в том же месте
-const SPUR_BASE := 1000                    # номера путей ≥ SPUR_BASE — тупиковые ответвления срезок (spurs), не входящие в разметку трассы, карту и прогресс
-const SPURS_PER_CUT := 2                    # тупиков на срезку (0 — выключить)
-const PILLAR_CELL := 420.0                  # шаг сетки столбов, м
-const PILLAR_DENS := 0.62                   # доля заполненных ячеек в центре чаши
-const PILLAR_ZONE_DD := 620.0               # столбы растут только на дне и первой террасе ущелья
 var spurs: Array = []                      # тупики: {"pts","cum","sj","parent","w","ph","len"}; в seg_sa/seg_sb хранится путь вдоль тупика, а s в _tq3 = s развилки (прогресс не растёт)
 var spur_grid := {}                         # сетка отрезков тупиков (отдельно от seg_grid, чтобы рельеф вне тупиков остался прежним)
 var forks: Array = []                      # развилки по порядку: {"in","out","ids":[номера путей]}
 var track_open := false                    # true = открытая трасса (старт и финиш в разных местах), false = замкнутая петля
 var gen_len_km := 0.0
-const FIN_TAIL_PTS := 8                       # на сколько точек (по ≈3,44 км) трасса продлена прямой за конец сгенерированной
 var explicit_track := false
 var race_len := 1e12                       # длина гонки по s: финиш до возврата к старту
 var evo_t := 0.0
@@ -669,7 +611,7 @@ func _build_track() -> void:
 				if use_tc: Engine.set_meta(ck, gen)                                 # маршруты чистые по seed: при перезагрузке сцены не считаем их заново
 			km = (gen["pts"] as Array).duplicate(); gen_cuts = (gen["cuts"] as Array).duplicate(); track_open = true
 			var kl: Vector2 = km[km.size() - 1]; var kd: Vector2 = (kl - km[km.size() - 2]).normalized()
-			for ti in FIN_TAIL_PTS: km.append(kl + kd * 3.44 * float(ti + 1))      # прямой хвост: последняя срезка заканчивается до финиша, и за ним остаётся участок торможения
+			for ti in C.FIN_TAIL_PTS: km.append(kl + kd * 3.44 * float(ti + 1))      # прямой хвост: последняя срезка заканчивается до финиша, и за ним остаётся участок торможения
 		else:
 			var ks := "tg_%d_closed" % track_seed
 			if use_tc and Engine.has_meta(ks): km = (Engine.get_meta(ks) as Array).duplicate()
@@ -724,7 +666,7 @@ func _build_track() -> void:
 		for si in spurs.size():
 			var sp: Dictionary = spurs[si]; var spp: PackedVector2Array = sp["pts"]; var spc: PackedFloat32Array = sp["cum"]
 			for j in range(spp.size() - 1):
-				seg_a.append(spp[j]); seg_b.append(spp[j + 1]); seg_sa.append(spc[j]); seg_sb.append(spc[j + 1]); seg_path.append(SPUR_BASE + si)
+				seg_a.append(spp[j]); seg_b.append(spp[j + 1]); seg_sa.append(spc[j]); seg_sb.append(spc[j + 1]); seg_path.append(C.SPUR_BASE + si)
 		for i in seg_a.size():
 			var a := seg_a[i]; var b := seg_b[i]
 			var lo := Vector2(minf(a.x, b.x), minf(a.y, b.y)) - Vector2(INFL, INFL); var hi := Vector2(maxf(a.x, b.x), maxf(a.y, b.y)) + Vector2(INFL, INFL)
@@ -738,8 +680,8 @@ func _build_track() -> void:
 						var path_ids: PackedInt32Array = seg_grid_paths.get(key, PackedInt32Array())
 						if not path_ids.has(seg_path[i]): path_ids.append(seg_path[i])
 						seg_grid_paths[key] = path_ids
-			var tx0 := int(floor((a.x - INFL - 3500.0) / TILE)); var tx1 := int(floor((a.x + INFL + 3500.0) / TILE))
-			var tz0 := int(floor((a.y - INFL - 3500.0) / TILE)); var tz1 := int(floor((a.y + INFL + 3500.0) / TILE))
+			var tx0 := int(floor((a.x - INFL - 3500.0) / C.TILE)); var tx1 := int(floor((a.x + INFL + 3500.0) / C.TILE))
+			var tz0 := int(floor((a.y - INFL - 3500.0) / C.TILE)); var tz1 := int(floor((a.y + INFL + 3500.0) / C.TILE))
 			if i % 4 == 0:
 				for tx in range(tx0, tx1 + 1):
 					for tz in range(tz0, tz1 + 1): track_tiles[Vector2i(tx, tz)] = true
@@ -781,8 +723,6 @@ func _make_cuts(cuts: Array, sub: int) -> void:
 
 # Тупиковые ответвления срезок (открытая трасса): такое же узкое ущелье с изломанными краями, уходит под углом от срезки и кончается каменной чашей
 # со «лесом» столбов. Сами срезки и основная трасса не меняются: тупики строятся отдельным генератором с запасом расстояния до них (кроме устья).
-const SPUR_MAIN_GAP := 8000.0               # до основной трассы, м
-const SPUR_CUT_GAP := 7500.0                # до других срезок, тупиков и до своей срезки (дальше 3,5 км от устья)
 func _min_dist_to(p: Vector2, arr: PackedVector2Array, step: int = 1) -> float:
 	var dm := 1e18
 	for i in range(0, arr.size(), step): dm = minf(dm, p.distance_squared_to(arr[i]))
@@ -790,14 +730,14 @@ func _min_dist_to(p: Vector2, arr: PackedVector2Array, step: int = 1) -> float:
 
 func _make_spurs() -> void:
 	spurs.clear()
-	if not track_open or branches.is_empty() or SPURS_PER_CUT <= 0: return
+	if not track_open or branches.is_empty() or C.SPURS_PER_CUT <= 0: return
 	var rng := RandomNumberGenerator.new(); rng.seed = maxi(track_seed, 1) * 131 + 17
 	var mainp := PackedVector2Array(trk_pts)
 	for bi in branches.size():
 		var br: Dictionary = branches[bi]; var bp: PackedVector2Array = br["pts"]; var bs: PackedFloat32Array = br["s"]
 		var made := 0
 		for attempt in 260:
-			if made >= SPURS_PER_CUT: break
+			if made >= C.SPURS_PER_CUT: break
 			var i := rng.randi_range(int(bp.size() * 0.12), int(bp.size() * 0.88))
 			var P := bp[i]; var T := (bp[mini(i + 3, bp.size() - 1)] - bp[maxi(i - 3, 0)]).normalized()
 			var side := 1.0 if rng.randf() < 0.5 else -1.0
@@ -812,15 +752,15 @@ func _make_spurs() -> void:
 			var ok := true
 			for k in range(1, pts.size()):
 				var pk := pts[k]; var dk := cum[k]
-				if _min_dist_to(pk, mainp, 2) < (SPUR_MAIN_GAP if dk > 2500.0 else 6500.0): ok = false; break
+				if _min_dist_to(pk, mainp, 2) < (C.SPUR_MAIN_GAP if dk > 2500.0 else 6500.0): ok = false; break
 				for oj in branches.size():
 					var op: PackedVector2Array = (branches[oj] as Dictionary)["pts"]
-					var gap := SPUR_CUT_GAP
+					var gap := C.SPUR_CUT_GAP
 					if oj == bi: gap = minf(0.5 * maxf(dk - 1000.0, 0.0), 3000.0) if dk < want_len * 0.45 else 5000.0     # от своей срезки уходим постепенно, чаша — подальше
 					if gap > 0.0 and _min_dist_to(pk, op, 2) < gap: ok = false; break
 				if not ok: break
 				for os in spurs:
-					if _min_dist_to(pk, (os as Dictionary)["pts"], 1) < SPUR_CUT_GAP: ok = false; break
+					if _min_dist_to(pk, (os as Dictionary)["pts"], 1) < C.SPUR_CUT_GAP: ok = false; break
 				if not ok: break
 				for j in range(0, k):                                             # не сворачивать к самому себе
 					if dk - cum[j] > 3500.0 and pk.distance_to(pts[j]) < 0.5 * (dk - cum[j]): ok = false; break
@@ -835,15 +775,15 @@ func _hash2(i: int, j: int, k: int) -> float:                             # де
 # «Лес» столбов в конце тупика (как в Чжанцзяцзе): вертикальные колонны с плоскими вершинами растут со дна; к стенам ущелья сливаются с ними
 func _spur_pillars(x: float, z: float, h: float, dd: float, d: float, sl: float) -> float:
 	var cf := smoothstep(sl * 0.30, sl * 0.62, d)
-	if cf <= 0.0 or dd >= PILLAR_ZONE_DD: return h
-	var zf := 1.0 - smoothstep(PILLAR_ZONE_DD * 0.62, PILLAR_ZONE_DD, dd)
-	var cs := PILLAR_CELL
+	if cf <= 0.0 or dd >= C.PILLAR_ZONE_DD: return h
+	var zf := 1.0 - smoothstep(C.PILLAR_ZONE_DD * 0.62, C.PILLAR_ZONE_DD, dd)
+	var cs := C.PILLAR_CELL
 	var ix0 := int(floor(x / cs)); var iz0 := int(floor(z / cs))
 	var best := 0.0
 	for dx in range(-1, 2):
 		for dz in range(-1, 2):
 			var ci := ix0 + dx; var cj := iz0 + dz
-			if _hash2(ci, cj, 11) > PILLAR_DENS * cf: continue
+			if _hash2(ci, cj, 11) > C.PILLAR_DENS * cf: continue
 			var cx := (float(ci) + 0.15 + 0.7 * _hash2(ci, cj, 23)) * cs; var cz := (float(cj) + 0.15 + 0.7 * _hash2(ci, cj, 29)) * cs
 			var rad := lerpf(55.0, 150.0, _hash2(ci, cj, 37))
 			var dist := Vector2(x - cx, z - cz).length()
@@ -904,7 +844,7 @@ func _track_query(x: float, z: float) -> Vector2:
 
 func _tq3(x: float, z: float) -> Vector3:                                   # (расстояние до ближайшего пути, s в системе главного пути, номер пути)
 	var r := _tq3_raw(x, z)
-	if r.z >= float(SPUR_BASE) - 0.5: r.y = float((spurs[int(r.z) - SPUR_BASE] as Dictionary)["sj"])    # в тупике прогресс стоит на месте: s развилки
+	if r.z >= float(C.SPUR_BASE) - 0.5: r.y = float((spurs[int(r.z) - C.SPUR_BASE] as Dictionary)["sj"])    # в тупике прогресс стоит на месте: s развилки
 	return r
 
 func _tq3_cls(x: float, z: float, grid: Dictionary, only_path: int = -1) -> Vector3: # ближайший отрезок из сетки; only_path ограничивает выбор одним рукавом
@@ -928,7 +868,7 @@ func _tq3_raw(x: float, z: float) -> Vector3:                               # б
 	return r2 if r2.x < r.x else r
 
 func _track_at_p(sv: float, path: int) -> Array:                          # точка и направление пути; рукав задан только между его in и out
-	if path >= SPUR_BASE: path = int((spurs[path - SPUR_BASE] as Dictionary)["parent"])      # из тупика возвращаются на его срезку
+	if path >= C.SPUR_BASE: path = int((spurs[path - C.SPUR_BASE] as Dictionary)["parent"])      # из тупика возвращаются на его срезку
 	if path >= 1 and path <= branches.size():
 		var br: Dictionary = branches[path - 1]; var bs: PackedFloat32Array = br["s"]; var bp: PackedVector2Array = br["pts"]
 		if sv >= float(br["in"]) and sv <= float(br["out"]):
@@ -955,7 +895,6 @@ func _track_at(sv: float) -> Array:
 	var t := (sv - trk_s[lo]) / maxf(0.001, seg.length())
 	return [a + seg * t, seg.normalized()]
 
-const SHELF_EXTRA := 0.0   # расширение второго яруса уменьшено на 50%: было 240 ед. dd
 # NARROW_S заменён переменной narrow_s   # редкие места, где ярусы сужены почти до прежнего (первый поворот s=9..24 км всегда широкий)
 func _wk(sv: float) -> float:                                              # множитель ширины каньона на участке (1 = базовая); у ручной трассы всегда 1
 	if wv.is_empty(): return 1.0
@@ -965,7 +904,7 @@ func _wk(sv: float) -> float:                                              # м�
 func _shelf_extra(sv: float) -> float:
 	var k := 0.0
 	for c in narrow_s: k = maxf(k, 1.0 - smoothstep(1500.0, 3500.0, absf(sv - c)))
-	return SHELF_EXTRA * (1.0 - 0.85 * k)
+	return C.SHELF_EXTRA * (1.0 - 0.85 * k)
 
 # --- крупная эрозия склонов и ярусы обрывов: детерминированно, зависят только от track_seed ---
 var erosion_on := true                     # false = ровные стены, как раньше
@@ -973,15 +912,7 @@ var tiers_on := false                      # ярусы обрывов: выкл
 var erosion_gain := 0.20                  # глубина промоин — доля расстояния от оси до стенки (стенка сдвигается по горизонтали)
 var erosion_shape := 2.0                   # нелинейность шума: 1 = как есть, 2 = парабола x(2-x): промоины и бутаны чаще на полную глубину, но без обрывов в месте смены знака
 var erosion_cell := 620.0                  # характерный размер промоин, м
-const EROSION_OUT := 0.33                  # выступы наружу слабее промоин
 # размер ячеек шума — erosion_cell; вторая октава мельче в 2.7 раза
-const EROSION_GATE0 := 90.0                # в ед. dd: ниже — русло, эрозии нет; полная сила от EROSION_GATE1
-const EROSION_GATE1 := 230.0
-const EROSION_MAX_DD := 1300.0             # дальше кромки шум не считается
-const EROSION_SEED_MUL := 1013904223
-const EROSION_SEED_ADD := 17
-const TIER_START := [420.0, 650.0, 900.0]  # начала трёх обрывов (ед. dd), как раньше
-const TIER_OLD_W := [60.0, 60.0, 70.0]     # их прежняя ширина
 var tier_steps := 2                       # на сколько ступеней разбит каждый обрыв
 var tier_cliff_w := 41.0                   # ширина ступени (ед. dd, ~100 м): уже нельзя — на сетке 31 м грань распадается на «травинки»
 var tier_bench_w := 28.0                   # ширина полки между ступенями (ед. dd, ~70 м), ±25% по хэшу номера яруса
@@ -989,32 +920,25 @@ var ero_seed := 17
 var ero_sms := PackedInt64Array()          # перемешанные каналы шума для октав эрозии (считаются один раз)
 var tier_e := PackedFloat64Array()         # на каждый обрыв: начало/конец ступени 1, 2 и 3 (ед. dd, без ex)
 var rim_round := 1.6                     # скос кромки верхнего обрыва (только основная трасса): 0 = ровный обрыв, 1 = как есть, больше = скос на большей части трассы; меняется вдоль трассы детерминированным шумом
-const RIM_CELL_M := 2600.0               # скругление меняется вдоль трассы двумя масштабами шума, м: участок…
-const RIM_CELL2_M := 750.0               # …и более мелкие «волны»
-const RIM_TIER_H_M := 230.0 * 5500.0 / 700.0   # высота верхнего обрыва, м
 var rim_share_min := 0.3                  # какая доля высоты обрыва приходится на скос: минимум (там, где шум слаб)…
 var rim_share_max := 0.9                  # …и максимум; 1.0 = весь верхний обрыв — скос. Было 0.15…0.6 — кромка «маловата»
 var rim_run_min := 0.22                   # заложение скоса (горизонталь на вертикаль, до множителя 1.5 в _rim_geo): 0.22 ≈ 78° в середине ската — видно и снизу, под крутым углом…
 var rim_run_max := 0.46                   # …0.46 ≈ 65°. Полого нельзя: из каньона кромка видна под 45–60°, и более пологий скос развёрнут от зрителя
-var rim_gate_m := RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0   # ширина скоса на полной силе, м: дальше шум кромки не считается (там уже плато); пересчитывается в _ero_init
-const FAR_EXTENT := 500000.0             # на сколько плоскости дальнего поля уходят за границу области трассы: из любой точки области дальше камеры не видно (far 90 км)
-const FAR_THICK := 400.0                 # толщина коробки коллизии под плоскостью дальнего поля и под ровными клетками плато (верх — вровень с плато)
+var rim_gate_m := C.RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0   # ширина скоса на полной силе, м: дальше шум кромки не считается (там уже плато); пересчитывается в _ero_init
 var gem_recess_m := 45.0                 # на сколько радужные жилы утоплены в стенку по горизонтали, м (0 = выключено)
-const GEM_RECESS_SOFT := 0.5             # вход и выход утопления занимают эту долю высоты жилы (до 50 м): круче — и сетка сыпет «травинками»
-const GEM_RECESS_MAX_DD := 14.0          # но не шире четверти уступа (ед. dd): на узких участках выемка занимает всю его ширину и сыплет «травинками»
 var ero_rim_sms := PackedInt64Array()     # каналы шума для скоса кромки (две октавы)
 var gem_bands := PackedFloat64Array()    # радужные жилы из стека слоёв: начало, конец (м), глубина утопления и высота плавного входа
 
 func _ero_init() -> void:                                                    # зависит только от track_seed: вызывается до ветки кэша трассы
-	ero_seed = (track_seed * EROSION_SEED_MUL + EROSION_SEED_ADD) & 0xFFFFFFFF
+	ero_seed = (track_seed * C.EROSION_SEED_MUL + C.EROSION_SEED_ADD) & 0xFFFFFFFF
 	ero_sms = TERRAIN_NOISE.octave_seeds(ero_seed, 2)
 	ero_rim_sms = TERRAIN_NOISE.octave_seeds(ero_seed, 4).slice(2)
-	rim_gate_m = RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0
+	rim_gate_m = C.RIM_TIER_H_M * rim_share_max * rim_run_max * 1.5 + 1.0
 	gem_bands = _gem_ranges()
 	var st := maxi(tier_steps, 1)
-	tier_e.resize(TIER_START.size() * st * 2)
-	for k in TIER_START.size():
-		var cur: float = TIER_START[k]
+	tier_e.resize(C.TIER_START.size() * st * 2)
+	for k in C.TIER_START.size():
+		var cur: float = C.TIER_START[k]
 		for i in st:
 			tier_e[k * st * 2 + i * 2] = cur
 			cur += tier_cliff_w
@@ -1031,24 +955,24 @@ func _gem_ranges() -> PackedFloat64Array:                                   # р
 		if gem:
 			if open_from < 0.0: open_from = y
 		elif open_from >= 0.0:
-			out.append_array(PackedFloat64Array([open_from, y, gem_recess_m, minf(50.0, GEM_RECESS_SOFT * (y - open_from))])); open_from = -1.0
+			out.append_array(PackedFloat64Array([open_from, y, gem_recess_m, minf(50.0, C.GEM_RECESS_SOFT * (y - open_from))])); open_from = -1.0
 		y += maxf(stratum.thickness_m, 0.01) if stratum != null else 0.01
-	if open_from >= 0.0: out.append_array(PackedFloat64Array([open_from, y, gem_recess_m, minf(50.0, GEM_RECESS_SOFT * (y - open_from))]))
+	if open_from >= 0.0: out.append_array(PackedFloat64Array([open_from, y, gem_recess_m, minf(50.0, C.GEM_RECESS_SOFT * (y - open_from))]))
 	return out
 
 func _rim_geo(rim_n: float, m_per_dd: float) -> Vector2:                      # скос у кромки верхнего обрыва: (ширина, перекрытие с отвесной частью), ед. dd
-	var w := RIM_TIER_H_M * lerpf(rim_share_min, rim_share_max, rim_n) * lerpf(rim_run_min, rim_run_max, rim_n) * 1.5 / maxf(m_per_dd, 0.01)
-	return Vector2(w, minf(0.5 * TIER_OLD_W[2], 0.4 * w))
+	var w := C.RIM_TIER_H_M * lerpf(rim_share_min, rim_share_max, rim_n) * lerpf(rim_run_min, rim_run_max, rim_n) * 1.5 / maxf(m_per_dd, 0.01)
+	return Vector2(w, minf(0.5 * C.TIER_OLD_W[2], 0.4 * w))
 
 func _rim_noise(sv: float) -> float:                                          # сила скоса у кромки верхнего обрыва 0..1: два масштаба детерминированного шума вдоль трассы
 	if rim_round <= 0.0: return 0.0                                         # ровный обрыв
-	var n := 0.65 * TERRAIN_NOISE.value2m(sv, 0.5, RIM_CELL_M, ero_rim_sms[0]) + 0.35 * TERRAIN_NOISE.value2m(sv, 0.5, RIM_CELL2_M, ero_rim_sms[1])
+	var n := 0.65 * TERRAIN_NOISE.value2m(sv, 0.5, C.RIM_CELL_M, ero_rim_sms[0]) + 0.35 * TERRAIN_NOISE.value2m(sv, 0.5, C.RIM_CELL2_M, ero_rim_sms[1])
 	n = clampf(0.5 + 0.5 * n * rim_round, 0.0, 1.0)
 	return n * n
 
 func _tier_top(dd: float, ex: float, rim_n: float, m_per_dd: float) -> float:   # верхний обрыв: отвесная часть и скос у кромки (крутой, чтобы его было видно снизу)
-	var a := TIER_START[2] + ex
-	var b := a + TIER_OLD_W[2]
+	var a := C.TIER_START[2] + ex
+	var b := a + C.TIER_OLD_W[2]
 	if rim_n <= 0.0: return smoothstep(a, b, dd)
 	var geo := _rim_geo(rim_n, m_per_dd)
 	var share := lerpf(rim_share_min, rim_share_max, rim_n)
@@ -1059,12 +983,12 @@ func _profile(dd: float, ex: float, rim_n: float, m_per_dd: float) -> float:  # 
 	return 140.0 * smoothstep(60.0, 300.0, dd) + 160.0 * _tier(dd, 0, ex) + 170.0 * _tier(dd, 1, ex) + 230.0 * _tier_top(dd, ex, rim_n, m_per_dd)
 
 func _erosion(x: float, z: float, dd: float) -> float:                       # множитель сдвига стенки: >0 вглубь (промоины), <0 наружу (бутаны)
-	if dd <= EROSION_GATE0 or dd >= EROSION_MAX_DD: return 0.0
+	if dd <= C.EROSION_GATE0 or dd >= C.EROSION_MAX_DD: return 0.0
 	if ero_sms.is_empty(): _ero_init()
 	var e := TERRAIN_NOISE.fbm2m(x, z, erosion_cell, ero_sms)                 # шум в мировых координатах: там, где каньоны перекрываются, узор непрерывен
-	if e < 0.0: e = -_ero_shape(-e) * EROSION_OUT
+	if e < 0.0: e = -_ero_shape(-e) * C.EROSION_OUT
 	else: e = _ero_shape(e)
-	return erosion_gain * e * smoothstep(EROSION_GATE0, EROSION_GATE1, dd)
+	return erosion_gain * e * smoothstep(C.EROSION_GATE0, C.EROSION_GATE1, dd)
 
 func _ero_shape(v: float) -> float:                                          # только базовые операции и корень: побитно одинаковый результат на всех платформах (IEEE-754)
 	if erosion_shape == 2.0: return v * (2.0 - v)                            # парабола: наклон у нуля конечный (у корня — бесконечный, получались отвесные «швы»)
@@ -1072,7 +996,7 @@ func _ero_shape(v: float) -> float:                                          # �
 	return v                                                               # 1 = без нелинейности
 
 func _tier(dd: float, k: int, ex: float) -> float:                           # 0..1 по высоте обрыва k: лестница из TIER_STEPS ступеней
-	if not tiers_on: return smoothstep(TIER_START[k] + ex, TIER_START[k] + TIER_OLD_W[k] + ex, dd)
+	if not tiers_on: return smoothstep(C.TIER_START[k] + ex, C.TIER_START[k] + C.TIER_OLD_W[k] + ex, dd)
 	if tier_e.is_empty(): _ero_init()
 	var b := k * maxi(tier_steps, 1) * 2
 	var h := 0.0
@@ -1101,7 +1025,7 @@ func _h_at(x: float, z: float, q3: Vector3) -> float:
 	# профиль в духе Гранд-каньона: сухое русло, ступенчатые склоны-террасы, плато
 	var q := Vector2(q3.x, q3.y)
 	if q.x >= INFL: return PLATEAU_Y
-	var spk := int(q3.z) - SPUR_BASE if q3.z >= float(SPUR_BASE) - 0.5 else -1
+	var spk := int(q3.z) - C.SPUR_BASE if q3.z >= float(C.SPUR_BASE) - 0.5 else -1
 	var spd := 0.0                                                       # путь вдоль тупика
 	var pw := 1.0 if q3.z < 0.5 else (float((spurs[spk] as Dictionary)["w"]) if spk >= 0 else float((branches[int(q3.z) - 1] as Dictionary).get("w", 1.0)))
 	var sv := q.y
@@ -1111,13 +1035,13 @@ func _h_at(x: float, z: float, q3: Vector3) -> float:
 	elif q3.z >= 0.5: pw *= 1.0 + 0.2 * sin(sv * 0.0021 + float((branches[int(q3.z) - 1] as Dictionary).get("ph", 0.0))) + 0.1 * sin(sv * 0.0057 + 2.0 * float((branches[int(q3.z) - 1] as Dictionary).get("ph", 0.0)))     # ширина расщелины плавает по длине среза
 	var ds := minf(sv, trk_len - sv)                                     # расстояние до линии старта вдоль трассы
 	var startw := 1.0 + 1.3 * exp(-(ds / 2800.0) * (ds / 2800.0))        # у стартовой линии каньон намного шире — «площадка» перед линией: разгон и подлёт опоздавших
-	var base := WIDTH_SCALE * startw * _wk(sv) * pw                    # метров на единицу dd (без покачивания ширины)
+	var base := C.WIDTH_SCALE * startw * _wk(sv) * pw                    # метров на единицу dd (без покачивания ширины)
 	var wob := 1.0 + 0.22 * sin(sv * 0.00045 + 0.5) + 0.12 * sin(sv * 0.0013)
 	var dd: float = q.x / base * wob
 	var dde := (dd * (1.0 + _erosion(x, z, dd))) if erosion_on else dd     # эрозия сдвигает стенку по горизонтали — обрыв уходит целиком; русло и столбы в тупиках остаются на dd
 	var ex := _shelf_extra(sv)                                           # на сколько расширен второй ярус (в тех же единицах dd); русло и первая стенка прежние
 	var rim_n := 0.0                                                    # скос кромки — только на основной трассе (срезки и тупики оставляем прежними) и только на самом верхнем обрыве
-	if q3.z < 0.5 and dde > TIER_START[2] - 1.0 and dde < TIER_START[2] + TIER_OLD_W[2] + rim_gate_m * wob / base: rim_n = _rim_noise(sv)
+	if q3.z < 0.5 and dde > C.TIER_START[2] - 1.0 and dde < C.TIER_START[2] + C.TIER_OLD_W[2] + rim_gate_m * wob / base: rim_n = _rim_noise(sv)
 	var h := _profile(dde, ex, rim_n, base / wob) * (PLATEAU_Y / 700.0)
 	# радужные жилы утоплены в стенку: в их диапазоне высот та же высота достигается дальше от оси — стенка в жиле отступает
 	if gem_recess_m > 0.0 and not gem_bands.is_empty() and h > gem_bands[0] - 50.0 and h < gem_bands[gem_bands.size() - 3] + 50.0:
@@ -1127,10 +1051,10 @@ func _h_at(x: float, z: float, q3: Vector3) -> float:
 			var soft: float = gem_bands[i + 3]
 			rec += gem_bands[i + 2] * smoothstep(gem_bands[i] - soft, gem_bands[i] + soft, h) * (1.0 - smoothstep(gem_bands[i + 1] - soft, gem_bands[i + 1] + soft, h))
 			i += 4
-		if rec > 0.0: h = _profile(dde - minf(rec * wob / base, GEM_RECESS_MAX_DD), ex, rim_n, base / wob) * (PLATEAU_Y / 700.0)
+		if rec > 0.0: h = _profile(dde - minf(rec * wob / base, C.GEM_RECESS_MAX_DD), ex, rim_n, base / wob) * (PLATEAU_Y / 700.0)
 	h -= 12.0 * exp(-(dde / 22.0) * (dde / 22.0))
 	var rim_geo := _rim_geo(rim_n, base / wob)
-	var rim := (tier_e[tier_e.size() - 1] if tiers_on and not tier_e.is_empty() else TIER_START[2] + TIER_OLD_W[2] - rim_geo.y + rim_geo.x) + ex     # верхняя кромка последнего обрыва
+	var rim := (tier_e[tier_e.size() - 1] if tiers_on and not tier_e.is_empty() else C.TIER_START[2] + C.TIER_OLD_W[2] - rim_geo.y + rim_geo.x) + ex     # верхняя кромка последнего обрыва
 	var fade := 1.0 - smoothstep(rim - 30.0, rim + 30.0, dde)
 	var nz := sin(x * 0.071 + z * 0.053) * sin(z * 0.067 - x * 0.031) + 0.5 * sin(x * 0.19 + z * 0.13) + 0.6 * sin((x + z) * 0.013)
 	h += nz * 6.0 * fade
@@ -1282,13 +1206,13 @@ func _ready() -> void:
 		return
 	var base_profile: Dictionary = SHIP_CATALOG_SCRIPT.load_base()             # боты — общий корпус: физика из базы, не из корабля игрока
 	BOT_AERO_PROFILE = Dictionary(base_profile.get("aerodynamics", CARNIVAL_AERODYNAMICS.DEFAULT_PROFILE)).duplicate(true)
-	bot_mass_kg = float(base_profile.get("mass_kg", MASS))
+	bot_mass_kg = float(base_profile.get("mass_kg", C.MASS))
 	bot_tune.clear()
 	var base_motors: Dictionary = base_profile.get("motors", {})
 	for motor_key in base_motors: bot_tune[motor_key] = float(base_motors[motor_key])
 	ship_id = clampi(int(cfg.get("ship", 0)), 0, ship_profiles.size() - 1)
 	active_ship_profile = ship_profiles[ship_id]
-	ship_mass_kg = float(active_ship_profile.get("mass_kg", MASS))
+	ship_mass_kg = float(active_ship_profile.get("mass_kg", C.MASS))
 	AERO_PROFILE = Dictionary(active_ship_profile.get("aerodynamics", CARNIVAL_AERODYNAMICS.DEFAULT_PROFILE)).duplicate(true)
 	var motor_profile: Dictionary = active_ship_profile.get("motors", {})
 	for motor_key in motor_profile: tune.v[motor_key] = float(motor_profile[motor_key])
@@ -1368,8 +1292,8 @@ func _ready() -> void:
 	for ua2 in OS.get_cmdline_user_args():
 		if ua2.begins_with("uishot="): ui_shot = ua2.substr(7)
 		if ua2.begins_with("tourc="): tour_c = int(ua2.substr(6))
-	if soak: _soak_begin()
-	elif "speedtest" in ua: _speedtest_begin()
+	if soak: _dev()._soak_begin()
+	elif "speedtest" in ua: _dev()._speedtest_begin()
 	elif not (evo_mode or test_mode or shot_mode or ui_shot != "" or (Engine.has_meta("skip_menu") and not static_unavailable)):
 		ui.open_menu()
 		if Engine.has_meta("menu_sel"): ui.sel = int(Engine.get_meta("menu_sel")); Engine.remove_meta("menu_sel"); ui._refresh_items()
@@ -1786,7 +1710,7 @@ func _build_far_field(region: Rect2) -> void:                             # за
 	# В Generated плоскости не нужны: между краем плиток вокруг корабля и границей области остался бы просвет неба.
 	plateau_plane = MeshInstance3D.new()
 	var far_mesh := SurfaceTool.new(); far_mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var far := FAR_EXTENT
+	var far := C.FAR_EXTENT
 	var x0 := region.position.x; var x1 := region.end.x; var z0 := region.position.y; var z1 := region.end.y
 	var quads := [
 		[Vector2(x1, z0 - far), Vector2(x1 + far, z1 + far)],              # 1: восток
@@ -1800,9 +1724,9 @@ func _build_far_field(region: Rect2) -> void:                             # за
 		for v in [a, c, b, a, d, c]:                                       # лицевой стороной вверх — как у выпеченных чанков
 			far_mesh.set_normal(Vector3.UP); far_mesh.add_vertex(v)        # нормаль вверх — освещение как у плато
 		var body := StaticBody3D.new(); body.name = "FarFieldCollision"; body.collision_layer = 1; body.collision_mask = 0
-		var shape := BoxShape3D.new(); shape.size = Vector3(qb.x - qa.x, FAR_THICK, qb.y - qa.y)
+		var shape := BoxShape3D.new(); shape.size = Vector3(qb.x - qa.x, C.FAR_THICK, qb.y - qa.y)
 		var collision := CollisionShape3D.new(); collision.shape = shape
-		collision.position = Vector3((qa.x + qb.x) * 0.5, PLATEAU_Y - FAR_THICK * 0.5, (qa.y + qb.y) * 0.5)
+		collision.position = Vector3((qa.x + qb.x) * 0.5, PLATEAU_Y - C.FAR_THICK * 0.5, (qa.y + qb.y) * 0.5)
 		body.add_child(collision); add_child(body)
 	plateau_plane.mesh = far_mesh.commit(); plateau_plane.material_override = terr_mat
 	plateau_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1812,10 +1736,10 @@ func _build_far_field(region: Rect2) -> void:                             # за
 func _gen_tile(key: Vector3i) -> void:
 	# считается в потоке: вершины/нормали/индексы плитки рельефа 1000x1000 м (lod 0: шаг ~31 м, lod 1: ~62 м, lod 2: ~125 м)
 	var n := 32 if key.z == 0 else (16 if key.z == 1 else 8)
-	var step := TILE / n
+	var step := C.TILE / n
 	var w := n + 3
 	var hgt := PackedFloat32Array(); hgt.resize(w * w)
-	var x0 := key.x * TILE; var z0 := key.y * TILE
+	var x0 := key.x * C.TILE; var z0 := key.y * C.TILE
 	for j in w:
 		for i in w: hgt[j * w + i] = height(x0 + (i - 1) * step, z0 + (j - 1) * step)
 	if key.z == 0:
@@ -1875,13 +1799,13 @@ func _ahead_points(sp: Vector2) -> Array:                                   # т
 	var pts: Array = []
 	var spd := ship.linear_velocity.length()
 	var q := _tq3(sp.x, sp.y)
-	if q.x < 1e8 and spd > 30.0 and q.z >= float(SPUR_BASE) - 0.5:             # в тупике плитки грузятся вдоль самого тупика
-		var qr := _tq3_raw(sp.x, sp.y); var spr: Dictionary = spurs[int(qr.z) - SPUR_BASE]; var spp: PackedVector2Array = spr["pts"]; var spc: PackedFloat32Array = spr["cum"]
+	if q.x < 1e8 and spd > 30.0 and q.z >= float(C.SPUR_BASE) - 0.5:             # в тупике плитки грузятся вдоль самого тупика
+		var qr := _tq3_raw(sp.x, sp.y); var spr: Dictionary = spurs[int(qr.z) - C.SPUR_BASE]; var spp: PackedVector2Array = spr["pts"]; var spc: PackedFloat32Array = spr["cum"]
 		var k0 := clampi(int(qr.y / 500.0), 0, spp.size() - 2)
 		var tg2 := (spp[k0 + 1] - spp[k0]).normalized()
 		var fw2 := Vector2(-ship.global_transform.basis.z.x, -ship.global_transform.basis.z.z)
 		var sg2 := 1.0 if tg2.dot(fw2) >= 0.0 else -1.0
-		for tt in AHEAD_T:
+		for tt in C.AHEAD_T:
 			var dk := clampf(qr.y + sg2 * maxf(spd, 250.0) * tt, 0.0, float(spr["len"]))
 			var kk := clampi(int(dk / 500.0), 0, spp.size() - 2)
 			pts.append(spp[kk].lerp(spp[kk + 1], clampf((dk - spc[kk]) / 500.0, 0.0, 1.0)))
@@ -1891,20 +1815,20 @@ func _ahead_points(sp: Vector2) -> Array:                                   # т
 		var fw := Vector2(-ship.global_transform.basis.z.x, -ship.global_transform.basis.z.z)
 		var tg: Vector2 = (_track_at_p(q.y, path) as Array)[1]
 		var sg := 1.0 if tg.dot(fw) >= 0.0 else -1.0
-		for tt in AHEAD_T: pts.append((_track_at_p(q.y + sg * maxf(spd, 250.0) * tt / sc, path) as Array)[0])
+		for tt in C.AHEAD_T: pts.append((_track_at_p(q.y + sg * maxf(spd, 250.0) * tt / sc, path) as Array)[0])
 	return pts
 
 func _desired_lod(c: Vector2, sp: Vector2, ahead: Array) -> int:
 	var d := c.distance_to(sp)
-	if d < LOD0_R: return 0
+	if d < C.LOD0_R: return 0
 	var da := 1e12; var daf := 1e12
 	for i in ahead.size():
 		var dp := c.distance_to(ahead[i] as Vector2)
 		if i < 3: da = minf(da, dp)
 		daf = minf(daf, dp)
-	if da < LOD0_AHEAD: return 0
-	if minf(d, da) < LOD1_R: return 1
-	return 2 if (d < LOD2_R or daf < LOD2_FAR) else -1
+	if da < C.LOD0_AHEAD: return 0
+	if minf(d, da) < C.LOD1_R: return 1
+	return 2 if (d < C.LOD2_R or daf < C.LOD2_FAR) else -1
 
 var stream_f: FileAccess
 var stream_max_us := 0
@@ -1917,12 +1841,12 @@ func _slog(msg: String) -> void:                                           # л�
 func _stream_stats(ahead: Array, sp: Vector2) -> void:
 	var n := [0, 0, 0]
 	for k in chunks.keys(): n[k.z] += 1
-	var tk := Vector2i(int(floor(sp.x / TILE)), int(floor(sp.y / TILE)))
+	var tk := Vector2i(int(floor(sp.x / C.TILE)), int(floor(sp.y / C.TILE)))
 	var have := ""
 	for l in 3: if chunks.has(Vector3i(tk.x, tk.y, l)): have += str(l)
 	var ah := ""
 	for p in ahead:
-		var ak := Vector2i(int(floor((p as Vector2).x / TILE)), int(floor((p as Vector2).y / TILE)))
+		var ak := Vector2i(int(floor((p as Vector2).x / C.TILE)), int(floor((p as Vector2).y / C.TILE)))
 		var hh := ""
 		for l in 3: if chunks.has(Vector3i(ak.x, ak.y, l)): hh += str(l)
 		ah += (hh if hh != "" else "-") + " "
@@ -1939,25 +1863,25 @@ func _update_chunks(max_build: int = 2) -> void:
 	var want := {}; var lod_of := {}
 	var score_of := {}; var missing := []
 	var spd := maxf(ship.linear_velocity.length(), 300.0)
-	var centers: Array = [[sp, int(LOD2_R / TILE) + 2]]
-	for ai in ahead.size(): centers.append([ahead[ai], int((LOD1_R if ai < 3 else LOD2_FAR) / TILE) + 2])
+	var centers: Array = [[sp, int(C.LOD2_R / C.TILE) + 2]]
+	for ai in ahead.size(): centers.append([ahead[ai], int((C.LOD1_R if ai < 3 else C.LOD2_FAR) / C.TILE) + 2])
 	for cr in centers:
 		var cp: Vector2 = cr[0]; var rt: int = cr[1]
-		var bx0 := (int(floor(cp.x / TILE)) - rt) >> 3; var bx1 := (int(floor(cp.x / TILE)) + rt) >> 3
-		var bz0 := (int(floor(cp.y / TILE)) - rt) >> 3; var bz1 := (int(floor(cp.y / TILE)) + rt) >> 3
+		var bx0 := (int(floor(cp.x / C.TILE)) - rt) >> 3; var bx1 := (int(floor(cp.x / C.TILE)) + rt) >> 3
+		var bz0 := (int(floor(cp.y / C.TILE)) - rt) >> 3; var bz1 := (int(floor(cp.y / C.TILE)) + rt) >> 3
 		for bx in range(bx0, bx1 + 1):
 			for bz in range(bz0, bz1 + 1):
 				if not tile_buckets.has(Vector2i(bx, bz)): continue
 				for tk in (tile_buckets[Vector2i(bx, bz)] as Array):
 					if lod_of.has(tk): continue
-					var lod := _desired_lod(Vector2((tk.x + 0.5) * TILE, (tk.y + 0.5) * TILE), sp, ahead)
+					var lod := _desired_lod(Vector2((tk.x + 0.5) * C.TILE, (tk.y + 0.5) * C.TILE), sp, ahead)
 					lod_of[tk] = lod
 					if lod < 0: continue
 					var key := Vector3i(tk.x, tk.y, lod)
 					want[key] = true
-					var cc := Vector2((tk.x + 0.5) * TILE, (tk.y + 0.5) * TILE)
+					var cc := Vector2((tk.x + 0.5) * C.TILE, (tk.y + 0.5) * C.TILE)
 					var urg: float = cc.distance_to(sp) / spd                         # срочность: за сколько секунд до плитки долетим
-					for ai in ahead.size(): urg = minf(urg, float(AHEAD_T[ai]) + cc.distance_to(ahead[ai] as Vector2) / spd)
+					for ai in ahead.size(): urg = minf(urg, float(C.AHEAD_T[ai]) + cc.distance_to(ahead[ai] as Vector2) / spd)
 					var scr: float = urg + float([0.0, 0.7, 4.0][lod])
 					score_of[key] = scr
 					if not chunks.has(key) and not chunk_jobs.has(key): missing.append([scr, key])
@@ -2099,9 +2023,9 @@ func _preload_evo() -> void:
 
 func _spawn_bots() -> void:                                                  # корутина: между кораблями обновляется экран загрузки
 	var n_all := N_BOTS + (0 if evo_mode else 1)                          # стартовая сетка: ровные шеренги по высоте (книга: шесть рядов от края до края каньона), места по жеребьёвке, в том числе у игрока
-	var cols := ceili(float(n_all) / float(GRID_ROWS))
+	var cols := ceili(float(n_all) / float(C.GRID_ROWS))
 	var slots := []
-	for r in GRID_ROWS:
+	for r in C.GRID_ROWS:
 		for c in cols: slots.append(Vector2i(c, r))
 	slots = slots.slice(0, n_all)                                      # ряды заполняются подряд: свободное место только в конце последнего ряда
 	if Engine.has_meta("track_source_lineup"):
@@ -2109,7 +2033,7 @@ func _spawn_bots() -> void:                                                  # �
 		Engine.remove_meta("track_source_lineup")
 		if slots.size() > 0:
 			var start_col := clampi(roundi(float(slots[0].x) + float(cols - 1) * 0.5), 0, cols - 1)
-			var start_row := clampi(roundi(float(slots[0].y - START_ALT) / GRID_DY), 0, GRID_ROWS - 1)
+			var start_row := clampi(roundi(float(slots[0].y - START_ALT) / GRID_DY), 0, C.GRID_ROWS - 1)
 			ab_slot_resolved = start_row * cols + start_col
 	elif ab_slot_request >= 0:
 		ab_slot_resolved = clampi(ab_slot_request, 0, slots.size() - 1)
@@ -2168,7 +2092,7 @@ func _spawn_bots() -> void:                                                  # �
 			if n is not MeshInstance3D or n.is_queued_for_deletion(): continue
 			var nm2 := String(n.name)
 			var det2 := false
-			for p in DETACH_PREFIX:
+			for p in C.DETACH_PREFIX:
 				if nm2.begins_with(p): det2 = true
 			if not det2: continue
 			bparts[nm2] = n
@@ -2197,7 +2121,7 @@ func _spawn_bots() -> void:                                                  # �
 			for n in rb.get_children():
 				if n is MeshInstance3D and String(n.name) == "SM_Hull_Body": _set_hull_mesh(n as MeshInstance3D, false)      # «Графика»: упрощённый корпус (com и коллизия уже посчитаны)
 		var gg := _bot_genes(i)
-		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()], "lod": lodn, "hp": {}})
+		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else C.BOT_NAMES[i % C.BOT_NAMES.size()], "lod": lodn, "hp": {}})
 
 func _bot_genes(i: int) -> Dictionary:
 	var lst: Array = []
@@ -2205,7 +2129,7 @@ func _bot_genes(i: int) -> Dictionary:
 	if FileAccess.file_exists(path):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if parsed is Array: lst = parsed
-	var g: Dictionary = GENE_DEF.duplicate()
+	var g: Dictionary = C.GENE_DEF.duplicate()
 	if lst.size() > 0:
 		var src: Dictionary = lst[i % lst.size()]
 		for k in src: if g.has(k): g[k] = float(src[k])
@@ -2276,7 +2200,7 @@ func _step_bots(dt: float) -> void:
 		var pos := rb.global_position; var vel := rb.linear_velocity
 		if pos.y > RIM_Y and not bool(b.get("fin", false)): b["above"] = float(b.get("above", 0.0)) + dt                  # время выше потолка гонки (обучение штрафует улёт вверх)
 		if vel.length() > _max_speed_limit(): vel = vel.limit_length(_max_speed_limit()); rb.linear_velocity = vel
-		if not evo_mode and not virt and Vector2(pos.x - ship.global_position.x, pos.z - ship.global_position.z).length() > LOD0_R - 400.0:
+		if not evo_mode and not virt and Vector2(pos.x - ship.global_position.x, pos.z - ship.global_position.z).length() > C.LOD0_R - 400.0:
 			var hg := height(pos.x, pos.z)                                     # далеко от игрока физического рельефа нет: считаем землю по формуле высоты
 			if pos.y < hg + 25.0:
 				var e := 30.0
@@ -2662,7 +2586,7 @@ func _build_ship() -> void:
 		if nm == "SM_Hull_Body_LOD1":
 			hull_shape = _scaled_shape(mi.mesh.create_convex_shape(true, true), ship_sc); n.visible = false
 		var det := false
-		for p in DETACH_PREFIX:
+		for p in C.DETACH_PREFIX:
 			if nm.begins_with(p): det = true
 		if not det: continue
 		parts[nm] = n
@@ -2826,7 +2750,7 @@ func _lod_attach(rb: RigidBody3D, key: String, spec: Dictionary, halos: Dictiona
 			mi.material_override = smi.material_override
 			mi.set_surface_override_material(0, _lod_material(String(mi.get_meta("cls")), smi.get_active_material(int(src[1]))))
 		nodes.append(mi)
-	var t1 := LOD1_M * clampf(float(inst.get_meta("size", LOD_SIZE0)) / LOD_SIZE0, 0.25, 4.0)   # граница — в длинах корпуса: другая модель переключается при том же размере на экране
+	var t1 := C.LOD1_M * clampf(float(inst.get_meta("size", C.LOD_SIZE0)) / C.LOD_SIZE0, 0.25, 4.0)   # граница — в длинах корпуса: другая модель переключается при том же размере на экране
 	inst.free()
 	return {"nodes": nodes, "full": full, "lvl": 0, "t1": t1}
 
@@ -2856,7 +2780,7 @@ func _lod_update() -> void:                                                   # 
 		var d := cp.distance_to((b["rb"] as RigidBody3D).global_position)
 		var lvl := int(L["lvl"])
 		if lvl == 0 and d > float(L["t1"]): lvl = 1
-		elif lvl == 1 and d < float(L["t1"]) * LOD_HYST: lvl = 0
+		elif lvl == 1 and d < float(L["t1"]) * C.LOD_HYST: lvl = 0
 		if lvl != int(L["lvl"]):
 			L["lvl"] = lvl
 			for n in (L["full"] as Array):                                          # детальные узлы — только вблизи
@@ -2916,7 +2840,7 @@ func _setup_engine(mi: MeshInstance3D) -> void:
 	var kind := "shunt"
 	if nm.contains("Traction"): kind = "main"
 	elif nm.contains("TakeOff"): kind = "lift"
-	elif nm == NOSE_ENG: kind = "nose"                                           # носовой маневровый «Долгоносика»: только тормозит, в управление не входит
+	elif nm == C.NOSE_ENG: kind = "nose"                                           # носовой маневровый «Долгоносика»: только тормозит, в управление не входит
 	var ab := mi.get_aabb()
 	var c := ab.get_center()
 	var noz := c; var dir := Vector3.ZERO; var r := 0.3
@@ -2958,9 +2882,9 @@ func _setup_engine(mi: MeshInstance3D) -> void:
 
 func _build_checkpoints() -> void:
 	var tor := TorusMesh.new(); tor.inner_radius = 170.0; tor.outer_radius = 188.0
-	var nring := int(trk_len / RING_GAP)
+	var nring := int(trk_len / C.RING_GAP)
 	for k in range(1, nring + 1):
-		var sv := k * RING_GAP
+		var sv := k * C.RING_GAP
 		var at := _track_at(sv)
 		var pos2: Vector2 = at[0]; var tg2: Vector2 = at[1]
 		var y := 420.0 + 160.0 * sin(k * 0.7)
@@ -2974,9 +2898,6 @@ func _build_checkpoints() -> void:
 
 # Препятствия срезок: у извилистых — карнизы-козырьки над руслом (верхние ярусы смыкаются в узкую щель, русло внизу шире), у «ушка» — поперечная стенка
 # с очень узкой горизонтальной расщелиной (60 × 24 м) и огнями по краям.
-const PROPS := false                 # false: срезки и трасса только рельефом (без крыши, выступов, «уха» и арок); true вернёт прежние объекты
-const NEEDLE_W := 100.0
-const NEEDLE_H := 32.0
 # Съёмка прохождения бота по срезкам: -- uishot=tour. Бот телепортируется на подлёт к точке, камера за ним, снимок в момент прохождения.
 func _tour_step(pf: int) -> void:
 	if pf == 20:
@@ -3093,7 +3014,7 @@ func _roof_y(dist: float, bi: int) -> float:
 	return clampf(1250.0 + 650.0 * sin(dist * 0.0006 + float(bi)) + 200.0 * sin(dist * 0.0017 + 1.7 * float(bi)), 650.0, 2300.0)
 
 func _build_cut_props() -> void:
-	if not PROPS or branches.is_empty() or track_open == false: return
+	if not C.PROPS or branches.is_empty() or track_open == false: return
 	var rng := RandomNumberGenerator.new(); rng.seed = track_seed * 13 + 3
 	var mat: Material = terr_mat
 	for bi in branches.size():
@@ -3129,32 +3050,32 @@ func _build_cut_props() -> void:
 			if dwl < 0.0: dwl = 3200.0
 			if dwr < 0.0: dwr = 3200.0
 			var basis2 := Basis(Vector3(n2.x, 0.0, n2.y), Vector3.UP, Vector3(tg2.x, 0.0, tg2.y))
-			var gy0 := yc - NEEDLE_H * 0.5; var gy1 := yc + NEEDLE_H * 0.5
+			var gy0 := yc - C.NEEDLE_H * 0.5; var gy1 := yc + C.NEEDLE_H * 0.5
 			var ylow := -60.0; var yhigh := 5700.0; var thick := 150.0
 			var half_w := maxf(dwl, dwr) + 120.0
 			var ctr := Vector3(p2.x, 0.0, p2.y)
 			_static_box(ctr + Vector3(0, (ylow + gy0) * 0.5, 0), Vector3(half_w * 2.0, gy0 - ylow, thick), basis2, mat)
 			_static_box(ctr + Vector3(0, (gy1 + yhigh) * 0.5, 0), Vector3(half_w * 2.0, yhigh - gy1, thick), basis2, mat)
 			for side in [-1.0, 1.0]:
-				var lat := (NEEDLE_W * 0.5 + half_w) * 0.5
+				var lat := (C.NEEDLE_W * 0.5 + half_w) * 0.5
 				var c3: Vector3 = ctr + Vector3(n2.x, 0.0, n2.y) * float(side) * lat + Vector3(0, yc, 0)
-				_static_box(c3, Vector3(half_w - NEEDLE_W * 0.5, NEEDLE_H, thick), basis2, mat)
+				_static_box(c3, Vector3(half_w - C.NEEDLE_W * 0.5, C.NEEDLE_H, thick), basis2, mat)
 			# огни по краям щели, чтобы её было видно издали
 			var lm := StandardMaterial3D.new(); lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lm.albedo_color = Color(1.0, 0.55, 0.12)
 			var fz := Vector3(tg2.x, 0.0, tg2.y) * (thick * 0.5 + 1.0)
 			for sgn in [-1.0, 1.0]:
 				for zz in [-1.0, 1.0]:
-					var bm := BoxMesh.new(); bm.size = Vector3(2.0, NEEDLE_H + 6.0, 2.0)
+					var bm := BoxMesh.new(); bm.size = Vector3(2.0, C.NEEDLE_H + 6.0, 2.0)
 					var mi := MeshInstance3D.new(); mi.mesh = bm; mi.material_override = lm; add_child(mi)
-					mi.global_transform = Transform3D(basis2, ctr + Vector3(n2.x, 0.0, n2.y) * sgn * (NEEDLE_W * 0.5 + 1.0) + Vector3(0, yc, 0) + fz * zz)
-			var bm2 := BoxMesh.new(); bm2.size = Vector3(NEEDLE_W + 6.0, 2.0, 2.0)
+					mi.global_transform = Transform3D(basis2, ctr + Vector3(n2.x, 0.0, n2.y) * sgn * (C.NEEDLE_W * 0.5 + 1.0) + Vector3(0, yc, 0) + fz * zz)
+			var bm2 := BoxMesh.new(); bm2.size = Vector3(C.NEEDLE_W + 6.0, 2.0, 2.0)
 			for yy in [gy0 - 1.0, gy1 + 1.0]:
 				for zz in [-1.0, 1.0]:
 					var mi2 := MeshInstance3D.new(); mi2.mesh = bm2; mi2.material_override = lm; add_child(mi2)
 					mi2.global_transform = Transform3D(basis2, ctr + Vector3(0, yy, 0) + fz * zz)
 
 func _build_arches() -> void:
-	if not PROPS: return
+	if not C.PROPS: return
 	# каменные перемычки над трассой: пролететь надо под ними
 	var asvs: Array = [7000.0, trk_len * 0.77] if not track_open else []
 	if track_open:
@@ -3225,7 +3146,7 @@ func _reset() -> void:
 
 func _load_cfg() -> void:
 	var cf := ConfigFile.new()
-	var has_cf := cf.load(CFG_PATH) == OK
+	var has_cf := cf.load(C.CFG_PATH) == OK
 	for ua in OS.get_cmdline_user_args():
 		if ua.begins_with("tuning="): tune.path_override = ua.substr(7)
 	if not tune.load_file() and has_cf:
@@ -3273,8 +3194,6 @@ func _load_cfg() -> void:
 	elif stored == "": _save_cfg()
 
 # Подпись прогресса (достижения, рекорды, статистика): если файл правили руками, при старте подпись не сойдётся
-const SIG_SALT := "kk-race-7f3a91-прогресс"
-const SIG_PATH := "user://progress.sig"
 var tamper_flag := false
 func _canon(v) -> String:
 	if v is Dictionary:
@@ -3296,11 +3215,11 @@ func _canon(v) -> String:
 
 
 func _progress_sig() -> String:
-	return (SIG_SALT + _canon({"ach": cfg.get("ach", {}), "rec": cfg.get("rec", {}), "stats": cfg.get("stats", {})})).sha256_text()
+	return (C.SIG_SALT + _canon({"ach": cfg.get("ach", {}), "rec": cfg.get("rec", {}), "stats": cfg.get("stats", {})})).sha256_text()
 
 func _read_sig_file() -> String:
-	if not FileAccess.file_exists(SIG_PATH): return ""
-	var f := FileAccess.open(SIG_PATH, FileAccess.READ)
+	if not FileAccess.file_exists(C.SIG_PATH): return ""
+	var f := FileAccess.open(C.SIG_PATH, FileAccess.READ)
 	return f.get_as_text().strip_edges() if f != null else ""
 
 func _save_cfg() -> void:
@@ -3311,11 +3230,11 @@ func _save_cfg() -> void:
 	for k in cfg: cf.set_value("controls", k, cfg[k])
 	cf.set_value("controls", "scheme", scheme)
 	var sig := _progress_sig(); cf.set_value("controls", "sig", sig)
-	var sf := FileAccess.open(SIG_PATH, FileAccess.WRITE)
+	var sf := FileAccess.open(C.SIG_PATH, FileAccess.WRITE)
 	if sf != null: sf.store_string(sig)
 	for kb in KEYBIND: cf.set_value("keys", kb[0], keys[kb[0]])
 	for pb in PADBIND: cf.set_value("pad", pb[0], "%s:%d:%d" % [pad[pb[0]]["t"], pad[pb[0]]["i"], pad[pb[0]]["s"]])
-	cf.save(CFG_PATH)
+	cf.save(C.CFG_PATH)
 
 func _dz(v: float) -> float:
 	var z: float = cfg["deadzone"]
@@ -3323,25 +3242,25 @@ func _dz(v: float) -> float:
 
 func _menu_text() -> String:
 	var t := "НАСТРОЙКИ УПРАВЛЕНИЯ (сохраняются автоматически)\n\n"
-	for i in MENU_ITEMS.size():
-		var key: String = MENU_ITEMS[i][0]
+	for i in C.MENU_ITEMS.size():
+		var key: String = C.MENU_ITEMS[i][0]
 		var val := ""
 		if key == "scheme": val = "схема %d" % (scheme + 1)
 		elif key == "level": val = LEVEL_NAMES[_lvl()]
 		elif key == "deadzone": val = "%.2f" % cfg[key]
 		elif key == "tech": val = "F6"
 		else: val = "ВКЛ" if cfg[key] else "выкл"
-		t += ("▶ " if i == menu_i else "   ") + MENU_ITEMS[i][1] + "  [" + val + "]\n"
+		t += ("▶ " if i == menu_i else "   ") + C.MENU_ITEMS[i][1] + "  [" + val + "]\n"
 	t += "\nВверх/вниз выбрать, Enter / A / вправо изменить, Esc / L3 закрыть"
 	return t
 
 func _menu_step(dir: int) -> void:
-	var key: String = MENU_ITEMS[menu_i][0]
+	var key: String = C.MENU_ITEMS[menu_i][0]
 	if key == "scheme": scheme = 1 - scheme
 	elif key == "level": cfg[key] = posmod(int(cfg[key]) + dir, 5)
 	elif key == "deadzone":
-		var i := DEADZONES.find(cfg[key]); if i < 0: i = 2
-		cfg[key] = DEADZONES[clampi(i + dir, 0, DEADZONES.size() - 1)]
+		var i := C.DEADZONES.find(cfg[key]); if i < 0: i = 2
+		cfg[key] = C.DEADZONES[clampi(i + dir, 0, C.DEADZONES.size() - 1)]
 	elif key == "tech": menu_open = false; _set_tech(true)
 	else: cfg[key] = not cfg[key]
 	_save_cfg()
@@ -3446,7 +3365,7 @@ func _physics_process(dt: float) -> void:
 	if dt > 0.0: _sync_physics()                                               # шаг с ненулевым dt: мир разморожен (в т.ч. после прямого присваивания Engine.time_scale)
 	elif not physics_frozen: _set_physics_frozen(true)                        # нулевой dt — кадр заморожен: физику выключаем сразу, не дожидаясь _process
 	if physics_frozen: return                                               # мир заморожен: силы не прикладываем — иначе Jolt накопит их за всю паузу
-	if speedtest_active: _speedtest_frame(dt)
+	if speedtest_active: _dev()._speedtest_frame(dt)
 	var log_basis := ship.global_transform.basis
 	var log_local_velocity_now := log_basis.inverse() * ship.linear_velocity
 	log_local_delta_velocity_tick = log_local_velocity_now - log_prev_local_velocity if log_prev_local_velocity_valid else Vector3.ZERO
@@ -3475,9 +3394,9 @@ func _physics_process(dt: float) -> void:
 			var f := FileAccess.open(evo_out, FileAccess.WRITE); f.store_string(JSON.stringify(res)); f.close()
 			get_tree().quit()
 		return
-	if ram: _ram_step(dt); return
-	if fly: _fly_step(dt); return
-	if soak: _soak_sync()
+	if ram: _dev()._ram_step(dt); return
+	if fly: _dev()._fly_step(dt); return
+	if soak: _dev()._soak_sync()
 	if impact_cd > 0.0: impact_cd -= dt
 	if ship.get_contact_count() > 0: last_contact_f = frame
 	if racing and not p_fin:
@@ -3520,7 +3439,7 @@ func _physics_process(dt: float) -> void:
 	prev_lvl = lv
 	if lv == 4: scheme = 1; assist = false                                  # Киборг: схема 2, никаких стабилизаций
 	if p_fin or p_dsq: _finish_brake(ship, m); ship.angular_velocity *= 0.985
-	var sl: Array = LEVEL_SLIP[lv]
+	var sl: Array = C.LEVEL_SLIP[lv]
 	if float(sl[0]) > 0.0 or float(sl[1]) > 0.0:                          # гашение скорости поперёк носа: вбок и вверх-вниз по осям корабля, сильнее при тяге главных
 		var lvel := ship.linear_velocity
 		var fs := -(bs.x * bs.x.dot(lvel) * float(sl[0]) + bs.y * bs.y.dot(lvel) * float(sl[1])) * P("slip_scale") * (1.0 + float(sl[2]) * thr)
@@ -3592,29 +3511,29 @@ func _physics_process(dt: float) -> void:
 		eng_force[nm] = fv
 		ship.apply_force(bs * fv * m * P("shunt_acc"), bs * pos)
 		log_engine_force_world += bs * fv * m * P("shunt_acc")
-	if not motors_off and engines.has(NOSE_ENG) and parts.has(NOSE_ENG):                           # «Долгоносик»: форсаж без команд на маневровые = носовой маневровый тормозит (струя вперёд), сила по оси корабля без перекоса
+	if not motors_off and engines.has(C.NOSE_ENG) and parts.has(C.NOSE_ENG):                           # «Долгоносик»: форсаж без команд на маневровые = носовой маневровый тормозит (струя вперёд), сила по оси корабля без перекоса
 		var cmd := Vector3(tr.x + gy.y, -gy.x + gy.z, tr.z) if scheme == 0 else Vector3(ctrl["shl"]) + Vector3(ctrl["shr"])
 		var b02: float = clampf(float(ctrl["boost"]), 0.0, 1.0) * (1.0 - clampf(cmd.length(), 0.0, 1.0))
 		var vfw := -bs.z.dot(ship.linear_velocity)                                   # тормозит только пока корабль движется вперёд: назад не разгоняет
-		var fb := Vector3(0, 0, 1) * b02 * NOSE_BRAKE * clampf(vfw / 25.0, 0.0, 1.0)
-		eng_force[NOSE_ENG] = fb
+		var fb := Vector3(0, 0, 1) * b02 * C.NOSE_BRAKE * clampf(vfw / 25.0, 0.0, 1.0)
+		eng_force[C.NOSE_ENG] = fb
 		if b02 > 0.0:
 			var nose_force_world := bs * fb * m * P("main_acc")
-			ship.apply_force(nose_force_world, bs * Vector3(0.0, (ship.center_of_mass).y, (engines[NOSE_ENG]["pos"] as Vector3).z))
+			ship.apply_force(nose_force_world, bs * Vector3(0.0, (ship.center_of_mass).y, (engines[C.NOSE_ENG]["pos"] as Vector3).z))
 			log_engine_force_world += nose_force_world
 	# --- стабилизация: гасит вращение, пока нет команды на вращение ---
 	var av := bs.inverse() * ship.angular_velocity
 	var stab_on := assist and (lv > 1 or _remaining("shunt") > 0.999)       # Салага/Ученик: при потере маневровых стабилизация отключается
 	var lvl_done := false
-	if stab_on and float(LEVEL_ROLL[lv]) > 0.0 and ((scheme == 0 and absf(gy.z) < 0.02) or (scheme == 1 and Vector2(ctrl["shl"].y, ctrl["shr"].y).length() < 0.05)):
+	if stab_on and float(C.LEVEL_ROLL[lv]) > 0.0 and ((scheme == 0 and absf(gy.z) < 0.02) or (scheme == 1 and Vector2(ctrl["shl"].y, ctrl["shr"].y).length() < 0.05)):
 		var fw := -bs.z                                                      # плавно выравниваем крен: верх корабля к «плоскому» положению вокруг носа
 		var flat := Vector3.UP - fw * Vector3.UP.dot(fw)
 		if flat.length() > 0.2:
 			flat = flat.normalized()
 			var th := atan2(fw.dot(bs.y.cross(flat)), bs.y.dot(flat))
-			av.z = -move_toward(-av.z, clampf(float(LEVEL_ROLL[lv]) * th, -1.2, 1.2), 3.0 * dt); lvl_done = true      # выравнивание заменяет гашение по крену, иначе они гасят друг друга
+			av.z = -move_toward(-av.z, clampf(float(C.LEVEL_ROLL[lv]) * th, -1.2, 1.2), 3.0 * dt); lvl_done = true      # выравнивание заменяет гашение по крену, иначе они гасят друг друга
 	if stab_on and scheme == 0:                                  # гашение по осям: рыскание гасится сильнее и независимо от команд тангажа/крена
-		var dk: float = LEVEL_DAMP[lv]
+		var dk: float = C.LEVEL_DAMP[lv]
 		var ad := [P("assist_damp") * dk, P("assist_damp_yaw") * dk, P("assist_damp") * dk]
 		for i in 3:
 			if i == 2 and lvl_done: continue
@@ -3677,10 +3596,10 @@ func _test_controls() -> Dictionary:
 func _unstick() -> void:                                                    # вернуть корабль на трассу: назад по пути, в центр, горизонтально, без скорости; цена — штраф ко времени и лимит
 	if not racing or p_fin or p_dsq or start_t > 0.0 or ui.state != "hud": return
 	if unstick_cd > 0.0: msg_txt = "Возврат на трассу доступен через %d с" % int(ceil(unstick_cd)); msg_t = 1.5; ui.sfx.play("error"); return
-	if unstick_n >= UNSTICK_MAX: msg_txt = "Лимит возвратов на трассу исчерпан"; msg_t = 2.0; ui.sfx.play("error"); return
+	if unstick_n >= C.UNSTICK_MAX: msg_txt = "Лимит возвратов на трассу исчерпан"; msg_t = 2.0; ui.sfx.play("error"); return
 	var tq := _tq3(ship.global_position.x, ship.global_position.z)
 	var path := int(tq.z)
-	var st: float = float(tq.y) - UNSTICK_BACK
+	var st: float = float(tq.y) - C.UNSTICK_BACK
 	if s0 >= 0.0: st = maxf(st, s0 - 60.0)
 	var at := _track_at_p(st, path)
 	var pt: Vector2 = at[0]; var dr: Vector2 = at[1]
@@ -3690,8 +3609,8 @@ func _unstick() -> void:                                                    # в
 	ship.linear_velocity = Vector3.ZERO; ship.angular_velocity = Vector3.ZERO
 	ship.global_transform = Transform3D(Basis.looking_at(hd.normalized(), Vector3.UP), Vector3(pt.x, y, pt.y))
 	hold_alt = y; cam_snap = true; impact_cd = 1.0; prev_speed = 0.0; prev_v_c = Vector3.ZERO; accel_vec_s = Vector3.ZERO; acc_s = 0.0
-	unstick_n += 1; unstick_cd = 10.0; race_t += UNSTICK_PENALTY
-	msg_txt = "ВОЗВРАТ НА ТРАССУ   +%d с   (%d из %d)" % [int(UNSTICK_PENALTY), unstick_n, UNSTICK_MAX]; msg_t = 3.0
+	unstick_n += 1; unstick_cd = 10.0; race_t += C.UNSTICK_PENALTY
+	msg_txt = "ВОЗВРАТ НА ТРАССУ   +%d с   (%d из %d)" % [int(C.UNSTICK_PENALTY), unstick_n, C.UNSTICK_MAX]; msg_t = 3.0
 	ui.sfx.play("pop"); _log_event("UNSTICK %d s=%.0f" % [unstick_n, st])
 
 func _disqualify() -> void:                                                 # заезд для игрока окончен: корабль зависает, показывается таблица, как на финише
@@ -3821,9 +3740,6 @@ func set_smoke_quality(value: int) -> void:
 	_save_cfg()
 
 # Лимит глобального бюджета реалистичного дыма. Повреждённые моторы могут оставлять постоянные эмиттеры.
-const REALISTIC_SMOKE_MAX_PLAYER_EMITTERS := 3
-const REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS := 2
-const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 180
 
 func _realistic_smoke_emitter_count(player_source: bool = true) -> int:
 	var count := 0
@@ -3846,7 +3762,7 @@ func _retire_realistic_smoke_emitter(entry: Dictionary) -> void:
 		if is_instance_valid(old_particles): old_particles.queue_free())
 
 func _realistic_smoke_candidate_wins(player_source: bool, parent: Node3D, pos: Vector3) -> bool:
-	var budget := REALISTIC_SMOKE_MAX_PLAYER_EMITTERS if player_source else REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS
+	var budget := C.REALISTIC_SMOKE_MAX_PLAYER_EMITTERS if player_source else C.REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS
 	if _realistic_smoke_emitter_count(player_source) < budget: return true
 	var candidate_time := Time.get_ticks_msec()
 	var candidate_position := parent.to_global(pos)
@@ -3957,7 +3873,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 			smoke.lifetime = 7.5
 			# Фиксированный размер пула: не меняем GPU-ресурс каждый кадр.
 			# Глобальный лимит эмиттеров ограничивает суммарную нагрузку.
-			smoke.amount = REALISTIC_SMOKE_PARTICLES_PER_EMITTER
+			smoke.amount = C.REALISTIC_SMOKE_PARTICLES_PER_EMITTER
 		smoke.add_to_group("smoke_fx")
 		smoke.process_material = pm
 		smoke.draw_pass_1 = qs
@@ -4193,7 +4109,7 @@ func _process(dt: float) -> void:
 			print("MENUTEST restarted state=", ui.state, " racing=", racing, " reload_ms=", mt - int(Engine.get_meta("mt_t2", 0)))
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/private/tmp/after_menutest.png"); get_tree().quit()
-	if soak: _soak_frame(dt)
+	if soak: _dev()._soak_frame(dt)
 	if ui_shot != "":                                                          # снимки экранов интерфейса: -- uishot=menu|pause|hud|results
 		var pf := Engine.get_process_frames()
 		if pf == 20:
@@ -4250,19 +4166,19 @@ func _process(dt: float) -> void:
 				print("PT ", what, " pf=", pf, " av=", snappedf(avl.x, 0.001), ",", snappedf(avl.y, 0.001), ",", snappedf(avl.z, 0.001), " bank=", snappedf(rad_to_deg(asin(clampf(ship.global_transform.basis.x.y, -1.0, 1.0))), 0.1), " assist=", assist, " scheme=", scheme)
 			if pf == 800: get_tree().quit()
 		if ui_shot == "tour": _tour_step(pf)
-		if ui_shot == "cutcam": _cutcam_step(pf)
-		if ui_shot == "spurcam": _spurcam_step(pf)
-		if ui_shot == "cutship": _cutship_step(pf)
-		if ui_shot == "gridcam": _gridcam_step(pf)
-		if ui_shot == "liverycam": _liverycam_step(pf)
-		if ui_shot == "shippic": _shippic_step(pf)
+		if ui_shot == "cutcam": _dev()._cutcam_step(pf)
+		if ui_shot == "spurcam": _dev()._spurcam_step(pf)
+		if ui_shot == "cutship": _dev()._cutship_step(pf)
+		if ui_shot == "gridcam": _dev()._gridcam_step(pf)
+		if ui_shot == "liverycam": _dev()._liverycam_step(pf)
+		if ui_shot == "shippic": _dev()._shippic_step(pf)
 		if ui_shot == "shipswap":                                              # проверка выбора корабля в меню: переключить на Фрею, сцена пересоберётся, выбор в меню сохранится
 			if pf == 30 and not Engine.has_meta("swapped"):
 				Engine.set_meta("swapped", true); ui.open_menu(); ui.sel = 2; ui._change_ship(1)
 			if pf == 3 and Engine.has_meta("swapped"): ui.open_menu(); ui.sel = int(Engine.get_meta("menu_sel")) if Engine.has_meta("menu_sel") else 0
 			if pf == 90 and Engine.has_meta("swapped"): print("SWAP ship_id=", ship_id, " cfg=", cfg["ship"], " sel=", ui.sel); get_viewport().get_texture().get_image().save_png("/private/tmp/shipswap.png"); cfg["ship"] = 0; _save_cfg(); get_tree().quit()
-		if ui_shot == "cutwidth" and pf == 5: _cutwidth(); get_tree().quit()
-		if ui_shot == "tmap" and pf == 5: _tmap_dump(); get_tree().quit()
+		if ui_shot == "cutwidth" and pf == 5: _dev()._cutwidth(); get_tree().quit()
+		if ui_shot == "tmap" and pf == 5: _dev()._tmap_dump(); get_tree().quit()
 		if ui_shot == "hatchcam":
 			if pf == 20:
 				var hv := [-22.0, 1.0, 10.6, -11.9, 0.97, 10.6]
@@ -4365,7 +4281,7 @@ func _process(dt: float) -> void:
 		if ip >= 0.0: start_t = maxf(INTRO_T - ip, 0.0)                   # отсчёт привязан к позиции трека: рифф ровно в момент старта
 		else: start_t -= dt
 		if intro_on and not intro_late.is_empty() and in_cutscene(): _intro_late_step(INTRO_T - start_t)   # опоздавшие подъезжают к местам на общем плане
-		if intro_on and not intro_skipped and not intro_seen and start_t <= INTRO_T - INTRO_CUT: intro_seen = true; ui.cutscene_seen()
+		if intro_on and not intro_skipped and not intro_seen and start_t <= INTRO_T - C.INTRO_CUT: intro_seen = true; ui.cutscene_seen()
 		if start_t <= 0.0:
 			racing = true
 			_log_open()
@@ -4451,7 +4367,7 @@ func _intro_cam(u: float) -> void:                                          # u 
 	elif u < 19.2:                                                           # 4 коротких пролёта рядом со случайными кораблями
 		var k := mini(int((u - 13.757) / 1.36), 3); var t := fmod(u - 13.757, 1.36) / 1.36
 		var tb := (bots[int(intro_picks[k]) % bots.size()]["rb"] as RigidBody3D).global_position
-		if world_env != null: world_env.fog_density = FOG_BASE
+		if world_env != null: world_env.fog_density = C.FOG_BASE
 		if k % 2 == 1:                                                       # сзади: камера догоняет корабль и проскакивает сбоку
 			pos = tb - f * lerpf(95.0, 25.0, t) + r * lerpf(-30.0, 38.0, t) * (1.0 if k == 1 else -1.0) + Vector3.UP * (9.0 + 6.0 * t)
 			look = tb + f * 40.0
@@ -4514,7 +4430,7 @@ func _track_stats(dt: float) -> void:                                       # у
 		if b != null and String(b.name).begins_with("Bot"): ui.grant("aggressor")
 	if p_back >= 20000.0: ui.grant("lost3")
 	if p_max_v >= 3000.0: ui.grant("speed")
-	if unstick_n >= UNSTICK_MAX: ui.grant("unstick3")
+	if unstick_n >= C.UNSTICK_MAX: ui.grant("unstick3")
 	if parts.is_empty() and not p_boom: ui.grant("crash_total"); ui.ship_wrecked(ship_id)
 
 func _add_dent(po: Vector3, r: float) -> void:                            # вмятина на обшивке игрока (только вид: коллизии не меняются)
@@ -4618,22 +4534,18 @@ func set_gfx_sky_clouds(v: bool) -> void:                                   # «
 
 # Пресеты «Графики» — на основе замеров 2026-12-10 (ship_lod_check mode=gfx, 1600x900, корабль игрока в кадре, vsync снят):
 # Красиво 1439 отрисовок / 41.9 fps; Средне (корпус упрощён + без интерьера) 710; Быстро (всё) 459 / 49.2 fps (+17%).
-const GFX_PRESETS := [
-	{"name": "Красиво", "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true},
-	{"name": "Средне", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true},
-	{"name": "Быстро", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": false, "gfx_shadows": false, "gfx_terrain_textures": false, "gfx_sky_clouds": false}]
 
 func gfx_preset_index() -> int:                                             # какой пресет совпадает с текущими ключами; -1 = «Свой»
-	for i in GFX_PRESETS.size():
+	for i in C.GFX_PRESETS.size():
 		var ok := true
 		for k in ["gfx_hull_detail", "gfx_interior", "gfx_engine_anim", "gfx_shadows", "gfx_terrain_textures", "gfx_sky_clouds"]:
-			if bool((GFX_PRESETS[i] as Dictionary)[k]) != bool(cfg.get(k, true)): ok = false; break
+			if bool((C.GFX_PRESETS[i] as Dictionary)[k]) != bool(cfg.get(k, true)): ok = false; break
 		if ok: return i
 	return -1
 
 func apply_gfx_preset(i: int) -> void:
-	if i < 0 or i >= GFX_PRESETS.size(): return
-	var p: Dictionary = GFX_PRESETS[i]
+	if i < 0 or i >= C.GFX_PRESETS.size(): return
+	var p: Dictionary = C.GFX_PRESETS[i]
 	set_gfx_hull_detail(bool(p["gfx_hull_detail"]))
 	set_gfx_interior(bool(p["gfx_interior"]))
 	set_gfx_engine_anim(bool(p["gfx_engine_anim"]))
@@ -4658,8 +4570,8 @@ func _cam_tail(dt: float) -> void:                                          # у
 	if sk > 0.001 and frame > 3 and ui.state != "menu":                         # тряска камеры: от тяги, скорости и ударов
 		var tt := Time.get_ticks_msec() * 0.001
 		var hp := ship_health()
-		var kth: float = float(active_ship_profile.get("camera_shake_scale", 1.0)) * lerpf(SHAKE_HEALTH_MIN, 1.0, hp)     # чем сильнее корабль разбит, тем ниже порог
-		var a_amp := 0.0 if (p_fin or p_dsq) else clampf((acc_s - SHAKE_ACC0 * kth) / ((SHAKE_ACC1 - SHAKE_ACC0) * kth), 0.0, 1.0)
+		var kth: float = float(active_ship_profile.get("camera_shake_scale", 1.0)) * lerpf(C.SHAKE_HEALTH_MIN, 1.0, hp)     # чем сильнее корабль разбит, тем ниже порог
+		var a_amp := 0.0 if (p_fin or p_dsq) else clampf((acc_s - C.SHAKE_ACC0 * kth) / ((C.SHAKE_ACC1 - C.SHAKE_ACC0) * kth), 0.0, 1.0)
 		var amp := (a_amp * 0.8 + shake_imp) * sk * (1.0 + (1.0 - hp) * 1.2) * shake_fov_gain # компенсируем визуальное ослабление тряски при широком FOV
 		if amp > 0.001:
 			var off2 := Vector3(sin(tt * 83.0), sin(tt * 67.0 + 1.7), sin(tt * 97.0 + 0.4)) * 0.5 * amp
@@ -4714,7 +4626,7 @@ func _camera(dt: float) -> void:
 		var tfw := -trb.global_transform.basis.z
 		var cpos := trb.global_position - tfw * 190.0 + Vector3(0, 55, 0)
 		cam.global_transform = Transform3D(Basis.IDENTITY, cpos).looking_at(trb.global_position + tfw * 260.0, Vector3.UP); return
-	if intro_on and start_t > INTRO_T - INTRO_CUT:                           # катсцена под вступление: облёт стартовой решётки
+	if intro_on and start_t > INTRO_T - C.INTRO_CUT:                           # катсцена под вступление: облёт стартовой решётки
 		_cam_dolly_cancel()
 		cam_snap = true; _intro_cam(INTRO_T - start_t); return
 	if ui != null and ui.state == "menu":                                    # главное меню: камера медленно облетает корабль
@@ -4727,7 +4639,7 @@ func _camera(dt: float) -> void:
 	if CAM_MODES[cam_mode] == "cockpit":                                     # вид из кабины: камера жёстко закреплена на корабле
 		_cam_dolly_cancel()
 		if not interior_vis and not interior_forced: interior_forced = true; interior_vis = true; _apply_interior()      # в кабине интерьер принудительно; настройка вернётся при выходе
-		var tgt := Vector2(-look_in.x * LOOK_YAW, -look_in.y * LOOK_PITCH)          # стик вправо — взгляд вправо, вверх — вверх
+		var tgt := Vector2(-look_in.x * C.LOOK_YAW, -look_in.y * C.LOOK_PITCH)          # стик вправо — взгляд вправо, вверх — вверх
 		var kl := 1.0 - exp(-minf(dt, 0.1) * (9.0 if look_in.length() > 0.01 else 3.5))      # за стиком быстро, обратно к «вперёд» плавно
 		look_cur = look_cur.lerp(tgt, kl)
 		cam.global_transform = Transform3D(t.basis * Basis.from_euler(Vector3(look_cur.y, look_cur.x, 0.0), EULER_ORDER_YXZ), t * _cockpit_eye())
@@ -4792,17 +4704,11 @@ func _camera(dt: float) -> void:
 	cam_snap = false
 	_cam_tail(dt)
 
-# --- автотест «soak»: -- soak bot=N soakmax=секунд out=папка; окно настоящее, корабль игрока повторяет полёт бота N ---
-func _soak_begin() -> void:
-	ui._show_state("hud"); start_t = 3.0
-	if ram: ship.freeze = true
-	if fly: _fly_setup()
-	elif ram: pass
-	else: ship.collision_layer = 0; ship.collision_mask = 0
-	soak_t0 = Time.get_ticks_msec()
-	DirAccess.make_dir_recursive_absolute(evo_out if evo_out != "" else "/private/tmp/soak")
-	_slog("SOAK старт bot=%d name=%s max=%.0fс" % [soak_bot, bots[soak_bot]["name"], soak_max])
-
+# --- состояние автотестов (soak/speedtest/uishot); функции — tools/dev_harness.gd (var dev) ---
+var dev                                                                    # лениво создаваемый экземпляр tools/dev_harness.gd
+func _dev():
+	if dev == null: dev = DEV_HARNESS.new(self)
+	return dev
 var soak_s := 0.0
 var ram := false                                                           # режим -- ram: пробные удары кораблём в пол и стену на разных скоростях
 var ram_i := 0
@@ -4819,392 +4725,9 @@ var soak_depen := 0
 var soak_vmax := 3200.0
 var soak_v := 0.0
 var soak_y := 1700.0
-func _soak_sync() -> void:                                                 # автопилот-призрак: идёт по оси трассы на 3 км/с, высота = рельеф впереди + запас
-	if start_t > 0.0: return
-	var dt := 1.0 / 120.0
-	soak_v = minf(soak_v + 600.0 * dt, soak_vmax)
-	soak_s += soak_v * dt
-	var at: Array = _track_at(soak_s)
-	var p: Vector2 = at[0]; var tg: Vector2 = at[1]
-	var hmax := 0.0
-	for k in range(0, 7): var q: Vector2 = (_track_at(soak_s + k * 500.0))[0]; hmax = maxf(hmax, height(q.x, q.y))
-	var tgt := minf(hmax + 350.0, RIM_Y - 100.0)
-	var ny := soak_y + clampf(tgt - soak_y, -600.0 * dt, 900.0 * dt)
-	var vy := (ny - soak_y) / dt; soak_y = ny
-	var fwd := Vector3(tg.x, 0.0, tg.y)
-	ship.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), Vector3(p.x, soak_y, p.y))
-	ship.linear_velocity = fwd * soak_v + Vector3(0.0, vy, 0.0); ship.angular_velocity = Vector3.ZERO
-
-func _soak_end(why: String) -> void:
-	var b: Dictionary = bots[soak_bot]
-	_slog("SOAK конец: %s t=%.0fс прогресс=%.0f/%.0f км кадров_>33мс=%d >100мс=%d худший=%.0fмс мин_fps=%.0f" % [why, (Time.get_ticks_msec() - soak_t0) / 1000.0, _soak_prog() / 1000.0, race_len / 1000.0, soak_slow, soak_hitch, soak_worst * 1000.0, soak_fps_min])
-	if fly: _slog("FLY итог " + _fly_txt())
-	_soak_shot("end")
-	get_tree().quit()
-
-func _soak_shot(tag: String) -> void:
-	var d := evo_out if evo_out != "" else "/private/tmp/soak"
-	soak_shot_n += 1
-	get_viewport().get_texture().get_image().save_png("%s/bot%d_%03d_%s.png" % [d, soak_bot, soak_shot_n, tag])
-
-func _soak_frame(dt: float) -> void:
-	soak_fr += 1; soak_worst = maxf(soak_worst, dt); soak_sw = maxf(soak_sw, dt)
-	if dt > 0.033: soak_slow += 1
-	if dt > 0.1:
-		soak_hitch += 1
-		_slog("HITCH %.0fмс v=%d state=%s lod0=%d jobs=%d" % [dt * 1000.0, int(ship.linear_velocity.length()), ui.state, _count_lod(0), chunk_jobs.size()])
-	var el := (Time.get_ticks_msec() - soak_t0) / 1000.0
-	if int(el) > soak_sec:
-		soak_sec = int(el)
-		var fps := soak_fr
-		soak_fps_min = minf(soak_fps_min, float(fps))
-		var b: Dictionary = bots[soak_bot]
-		_slog("SOAK t=%d fps=%d worst=%.0fмс прогресс=%.1fкм v=%d y=%d" % [soak_sec, fps, soak_sw * 1000.0, _soak_prog() / 1000.0, int(ship.linear_velocity.length()), int(ship.global_position.y)])
-		soak_fr = 0; soak_sw = 0.0
-		if soak_sec % 20 == 0: _soak_shot("t%d" % soak_sec)
-		if fly: _slog("FLY " + _fly_txt())
-		if _soak_prog() >= race_len: _soak_end("финиш")
-		elif fly and bool(bots[soak_bot].get("dnf", false)): _soak_end("корабль выбыл (DNF)")
-		elif soak_sec >= soak_max: _soak_end("лимит времени")
-
-func _count_lod(l: int) -> int:
-	var n := 0
-	for k in chunks.keys(): if k.z == l: n += 1
-	return n
-
-func _soak_prog() -> float: return float(bots[soak_bot]["prog"]) if fly else soak_s
-
-func _fly_txt() -> String:
-	var b: Dictionary = bots[soak_bot]
-	var dbg_s := "hold=%d cos=%.2f vy=%d thr=%.2f " % [int(b["hold"]), ship.global_transform.basis.y.y, int(ship.linear_velocity.y), float(b["thr"])]
-	dbg_s += String(b.get("dbg", "")) + " | "
-	return dbg_s + "hits=%d вылетов=%d под_рельефом_кадров=%d (макс %.0f м) кадров_с_контактом=%d depen=%d деталей=%d" % [int(b["hits"]), int(b["resp"]), soak_under, soak_under_max, soak_contact, soak_depen, parts.size()]
-
-# --- автотест «speedtest»: полный газ на заданных высотах, замер равновесной скорости: -- test speedtest ---
-func _speedtest_begin() -> void:
-	speedtest_active = true
-	ui._show_state("hud"); start_t = 0.0; racing = true
-	log_disabled = true
-	assist = false
-	ship.gravity_scale = 0.0; ship.lock_rotation = true                      # прямолинейный полёт: без гравитации и вращения
-	ship.collision_layer = 0; ship.collision_mask = 0                        # чистый замер аэродинамики, рельеф не мешает
-	for b in bots: (b["rb"] as RigidBody3D).freeze = true; b["dnf"] = true   # боты стоят на старте
-	_speedtest_next()
-
-func _speedtest_next() -> void:
-	speedtest_i += 1
-	if speedtest_i >= speedtest_alts.size():
-		print("SPEEDTEST done"); get_tree().quit(); return
-	var alt: float = speedtest_alts[speedtest_i]
-	ship.global_position = Vector3(0.0, alt, 0.0)
-	ship.global_transform.basis = Basis.IDENTITY
-	ship.linear_velocity = Vector3(0.0, 0.0, -300.0)                         # разгонный инициал вперёд (-Z)
-	ship.angular_velocity = Vector3.ZERO
-	speedtest_t = 0.0; speedtest_v.clear()
-	print("SPEEDTEST alt=%d begin" % int(alt))
-
-func _speedtest_frame(dt: float) -> void:
-	ship.angular_velocity = Vector3.ZERO
-	ship.global_transform.basis = Basis.IDENTITY
-	speedtest_t += dt
-	var sp := ship.linear_velocity.length()
-	speedtest_v.append(sp)
-	if speedtest_t < 3.0 or int(speedtest_t * 10.0) % 20 == 0: return
-	var n_tail := maxi(speedtest_v.size() - int(2.0 / maxf(dt, 0.001)), 1)   # последние 2 с: сошлось, если разброс < 2 м/с
-	var vmin: float = speedtest_v[n_tail]; var vmax: float = vmin
-	for j in range(n_tail, speedtest_v.size()):
-		vmin = minf(vmin, speedtest_v[j]); vmax = maxf(vmax, speedtest_v[j])
-	if speedtest_t < 16.0 and vmax - vmin >= 2.0: return
-	var mean := 0.0
-	for j in range(n_tail, speedtest_v.size()): mean += speedtest_v[j]
-	mean /= float(speedtest_v.size() - n_tail)
-	var air := CARNIVAL_ATMOSPHERE.sample(ship.global_position.y)
-	print("SPEEDTEST alt=%d v_eq=%.0f м/с (%.0f км/ч) mach=%.2f rho=%.4f a0=%.1f t=%.1f" % [int(ship.global_position.y), mean, mean * 3.6, sp / float(air["speed_of_sound_mps"]), float(air["density_kg_m3"]), float(air["speed_of_sound_mps"]), speedtest_t])
-	_speedtest_next()
-
-func _fly_setup() -> void:                                                  # настоящий корабль становится «ботом» с генами бота 0
-	var b: Dictionary = bots[0].duplicate()
-	var eng := {}
-	for nm in engines: eng[nm] = {"kind": engines[nm]["kind"], "pos": engines[nm]["pos"]}
-	b["rb"] = ship; b["parts"] = parts; b["eng"] = eng; b["tot"] = kind_total.duplicate(); b["ptot"] = parts.size(); b["name"] = "Корабль-тест"
-	for k in ["hits", "resp", "path", "fk", "ct"]: b[k] = 0
-	b["ct"] = -999; b["fkd"] = -1; b["fin"] = false; b["done"] = false; b["dnf"] = false; b["rel_init"] = false; b["prog"] = 0.0; b["rel"] = 0.0
-	b["still"] = 0.0; b["pv"] = 0.0; b["icd"] = 0.0; b["thr"] = 0.0; b["hold"] = START_ALT
-	bots.append(b); soak_bot = bots.size() - 1
-
-func _fly_step(dt: float) -> void:
-	_step_bots(dt)
-	if start_t > 0.0: return
-	var p := ship.global_position
-	var dep := height(p.x, p.z) - p.y
-	if dep > 2.0: soak_under += 1; soak_under_max = maxf(soak_under_max, dep)
-	if ship.get_contact_count() > 0: soak_contact += 1
-
-const RAM_SPEEDS := [500.0, 1000.0, 2000.0, 3000.0, 4500.0]
-const RAM_KINDS := [["пол", 15.0], ["пол", 45.0], ["стена", 0.0]]
-const RAM_S := [12000.0, 40000.0]
-func _ram_step(dt: float) -> void:
-	var ns := RAM_SPEEDS.size(); var nk := RAM_KINDS.size()
-	if ram_i >= ns * nk * RAM_S.size(): _soak_end("ram: все пробы"); return
-	if start_t > 0.0: return
-	var spd: float = RAM_SPEEDS[ram_i % ns]; var kd: Array = RAM_KINDS[(ram_i / ns) % nk]; var sv: float = RAM_S[(ram_i / (ns * nk)) % RAM_S.size()]
-	var at: Array = _track_at(sv); var p: Vector2 = at[0]; var tg: Vector2 = at[1]
-	var nn := Vector2(-tg.y, tg.x)
-	var wall: bool = kd[0] == "стена"
-	var ang := deg_to_rad(float(kd[1]))
-	var dir := Vector3(nn.x, 0.0, nn.y) if wall else Vector3(tg.x * cos(ang), -sin(ang), tg.y * cos(ang))
-	ram_f += 1
-	if ram_f == 1:
-		var y0 := height(p.x, p.y) + (250.0 if wall else 400.0)
-		ship.freeze = true
-		ship.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP), Vector3(p.x, y0, p.y))
-		ship.linear_velocity = Vector3.ZERO; ship.angular_velocity = Vector3.ZERO
-		ram_go = 0
-	elif ram_go == 0:
-		if (ram_f >= 300 and chunk_jobs.size() < 3) or ram_f > 1200:
-			ship.freeze = false; ship.linear_velocity = dir * spd; ram_go = ram_f; ram_depth = 0.0; ram_cont = 0; ram_dep0 = soak_depen
-	else:
-		var q := ship.global_position
-		ram_depth = maxf(ram_depth, height(q.x, q.z) - q.y)
-		if ship.get_contact_count() > 0: ram_cont += 1
-		if ram_f - ram_go >= 480:
-			var endd := height(q.x, q.z) - q.y
-			_slog("RAM %s %d° v=%d s=%d: глубина_макс=%.1f м конец_под_рельефом=%s v_конец=%d контактных_кадров=%d depen=%d%s" % [kd[0], int(kd[1]), int(spd), int(sv), ram_depth, "ДА" if endd > 5.0 else "нет", int(ship.linear_velocity.length()), ram_cont, soak_depen - ram_dep0, "  ТУННЕЛЬ" if ram_depth > 30.0 else ""])
-			ram_i += 1; ram_f = 0; ram_go = 0
-
-# --- съёмка срезок изнутри: -- uishot=cutcam [tourc=N]: камера стоит в расщелине на разных высотах, без интерфейса, кадры в /private/tmp/cuts/ ---
 var cc_on := false
 var cc_fov := 75.0
 var cc_tf := Transform3D.IDENTITY
 var cc_list: Array = []
 var cc_i := 0
 var cc_pf0 := 0
-func _cutcam_step(pf: int) -> void:
-	if pf == 20:
-		ui._show_state("hud"); start_t = 0.0; racing = true; ui.visible = false
-		ship.freeze = true; ship.collision_layer = 0; ship.collision_mask = 0; ship.visible = false
-		for b in bots: (b["rb"] as RigidBody3D).freeze = true; (b["rb"] as RigidBody3D).visible = false
-		DirAccess.make_dir_recursive_absolute("/private/tmp/cuts")
-		for k in branches.size():
-			if tour_c > 0 and k + 1 != tour_c: continue
-			var fr_list: Array = [0.1, 0.3, 0.5, 0.7, 0.9] if branches[k]["type"] == "wind" else [0.15, 0.3, 0.4, 0.46, 0.62]       # у «уха» стенка ровно посередине
-			for fr in fr_list:
-				for dy in [[0.0, "низ"], [1.0, "середина"], [2.0, "верх"]]: cc_list.append({"k": k, "f": fr, "dy": dy[0], "n": dy[1]})
-		cc_i = -1; cc_pf0 = pf; cc_on = false
-	if pf < 25 or cc_list.is_empty(): return
-	if cc_i >= 0 and pf - cc_pf0 > 260:
-		var t: Dictionary = cc_list[cc_i]
-		get_viewport().get_texture().get_image().save_png("/private/tmp/cuts/cut%d_f%02d_%s.png" % [int(t["k"]) + 1, int(float(t["f"]) * 100.0), String(t["n"]) if false else ["low", "mid", "high"][int(t["dy"])]])
-		cc_i += 1; cc_pf0 = pf
-	elif cc_i < 0: cc_i = 0; cc_pf0 = pf
-	if cc_i >= cc_list.size(): get_tree().quit(); return
-	if pf == cc_pf0:
-		var t2: Dictionary = cc_list[cc_i]
-		var br: Dictionary = branches[int(t2["k"])]; var pts: PackedVector2Array = br["pts"]
-		var tot := 0.0
-		for i in range(1, pts.size()): tot += pts[i].distance_to(pts[i - 1])
-		var fr2 := _cut_frame(pts, tot * float(t2["f"])); var pp: Vector2 = fr2[0]; var tg: Vector2 = fr2[1]
-		var yfl := height(pp.x, pp.y)
-		var yroof := _roof_y(tot * float(t2["f"]), int(t2["k"])) if branches[int(t2["k"])]["type"] == "wind" else 1500.0
-		var y: float = yfl + [150.0, (yroof - yfl) * 0.5 if yroof - yfl > 400.0 else 600.0, maxf(yroof - 130.0, yfl + 300.0)][int(t2["dy"])]
-		ship.global_position = Vector3(pp.x, y, pp.y)
-		cc_tf = Transform3D(Basis.looking_at(Vector3(tg.x, -0.05, tg.y), Vector3.UP), Vector3(pp.x, y, pp.y))
-		cc_on = true
-
-# --- кадр из тупика: -- uishot=spurcam spur=K f=0..1 y=высота над дном back=м назад по оси (камера смотрит вдоль тупика к чаше); out=путь ---
-func _spurcam_step(pf: int) -> void:
-	if pf == 20:
-		ui._show_state("hud"); start_t = 0.0; racing = true; ui.visible = false
-		ship.freeze = true; ship.collision_layer = 0; ship.collision_mask = 0; ship.visible = false
-		for b in bots: (b["rb"] as RigidBody3D).freeze = true; (b["rb"] as RigidBody3D).visible = false
-		var k := 0; var f := 0.8; var yy := 900.0; var back := 1500.0; var pitch := -0.05
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with("spur="): k = int(a.substr(5))
-			if a.begins_with("f="): f = float(a.substr(2))
-			if a.begins_with("y="): yy = float(a.substr(2))
-			if a.begins_with("back="): back = float(a.substr(5))
-			if a.begins_with("pitch="): pitch = float(a.substr(6))
-		var sp: Dictionary = spurs[k]; var spp: PackedVector2Array = sp["pts"]; var spc: PackedFloat32Array = sp["cum"]
-		var dk := clampf(float(sp["len"]) * f, 0.0, float(sp["len"]) - 1.0)
-		var kk := clampi(int(dk / 500.0), 0, spp.size() - 2)
-		var pp := spp[kk].lerp(spp[kk + 1], clampf((dk - spc[kk]) / 500.0, 0.0, 1.0)); var tg := (spp[kk + 1] - spp[kk]).normalized()
-		pp -= tg * back
-		var y := height(pp.x, pp.y) + yy
-		ship.global_position = Vector3(pp.x, y, pp.y)
-		cc_tf = Transform3D(Basis.looking_at(Vector3(tg.x, pitch, tg.y), Vector3.UP), Vector3(pp.x, y, pp.y)); cc_on = true
-	if pf == 240:
-		var outp := "/private/tmp/spurcam.png"
-		for a in OS.get_cmdline_user_args(): if a.begins_with("out="): outp = a.substr(4)
-		get_viewport().get_texture().get_image().save_png(outp); get_tree().quit()
-
-# --- карта рельефа сверху (тестовая): -- uishot=tmap cut=K [half=м] [res=N] [out=путь]; центр — середина срезки K (1..3) ---
-func _tmap_dump() -> void:
-	var ua := OS.get_cmdline_user_args(); var k := 1; var half := 14000.0; var rs := 900; var outp := "/private/tmp/tmap.png"; var cxz := Vector2.INF
-	for a in ua:
-		if a.begins_with("cut="): k = int(a.substr(4))
-		if a.begins_with("half="): half = float(a.substr(5))
-		if a.begins_with("res="): rs = int(a.substr(4))
-		if a.begins_with("out="): outp = a.substr(4)
-		if a.begins_with("cx="): cxz.x = float(a.substr(3))
-		if a.begins_with("cz="): cxz.y = float(a.substr(3))
-	var c := cxz
-	if c == Vector2.INF:
-		if k <= 0: c = _track_at(trk_len * 0.5)[0]
-		else:
-			var bp: PackedVector2Array = branches[k - 1]["pts"]; c = bp[bp.size() / 2]
-	var img := Image.create(rs, rs, false, Image.FORMAT_RGB8)
-	var hm := PackedFloat32Array(); hm.resize(rs * rs)
-	var st := half * 2.0 / float(rs)
-	for j in rs:
-		for i in rs: hm[j * rs + i] = height(c.x - half + i * st, c.y - half + j * st)
-	for j in rs:
-		for i in rs:
-			var h := hm[j * rs + i]
-			var hx := hm[j * rs + mini(i + 1, rs - 1)] - hm[j * rs + maxi(i - 1, 0)]
-			var hz := hm[mini(j + 1, rs - 1) * rs + i] - hm[maxi(j - 1, 0) * rs + i]
-			var sh := clampf(0.62 + (-hx * 0.7 - hz * 0.7) / (2.0 * st) * 0.5, 0.15, 1.0)
-			var t := clampf(h / PLATEAU_Y, 0.0, 1.0)
-			var col := Color(0.25, 0.3, 0.45).lerp(Color(0.95, 0.7, 0.4), t) * sh
-			img.set_pixel(i, j, Color(col.r, col.g, col.b))
-	for bi in branches.size():
-		var bp2: PackedVector2Array = branches[bi]["pts"]
-		for p in bp2:
-			var px := int((p.x - c.x + half) / st); var py := int((p.y - c.y + half) / st)
-			if px >= 0 and px < rs and py >= 0 and py < rs: img.set_pixel(px, py, Color(1, 0, 0))
-	for sp in spurs:
-		for p in (sp["pts"] as PackedVector2Array):
-			var px3 := int((p.x - c.x + half) / st); var py3 := int((p.y - c.y + half) / st)
-			if px3 >= 1 and px3 < rs - 1 and py3 >= 1 and py3 < rs - 1:
-				for ox in range(-1, 2): img.set_pixel(px3 + ox, py3, Color(1, 1, 0))
-	for p in trk_pts:
-		var px2 := int((p.x - c.x + half) / st); var py2 := int((p.y - c.y + half) / st)
-		if px2 >= 0 and px2 < rs and py2 >= 0 and py2 < rs: img.set_pixel(px2, py2, Color(0, 1, 0))
-	img.save_png(outp)
-
-# --- ширина срезок: -- uishot=cutwidth. Расстояние между стенами на высоте дна + ofs, по центру пути, каждые 60 м ---
-func _wallw(p: Vector2, n: Vector2, side: float, y: float) -> float:
-	for d in range(2, 3000, 4):
-		var q := p + n * side * float(d)
-		if height(q.x, q.y) >= y: return float(d)
-	return 3000.0
-
-func _cutwidth() -> void:
-	var offs := [50.0, 100.0, 200.0, 400.0, 800.0, 1500.0]
-	var groups: Array = []
-	for k in branches.size(): groups.append([("срезка %d (%s)" % [k + 1, branches[k]["type"]]), (branches[k]["pts"] as PackedVector2Array), -1])
-	groups.append(["главная трасса (s 30-300 км)", PackedVector2Array(), 0])
-	for g in groups:
-		var res := {}
-		for o in offs: res[o] = []
-		var pts: PackedVector2Array = g[1]
-		var samples: Array = []
-		if int(g[2]) == 0:
-			var sv := 30000.0
-			while sv < 300000.0:
-				var at := _track_at(sv); samples.append([at[0], at[1]]); sv += 600.0
-		else:
-			var tot := 0.0
-			for i in range(1, pts.size()): tot += pts[i].distance_to(pts[i - 1])
-			var dist := 600.0
-			while dist < tot - 600.0:
-				var fr := _cut_frame(pts, dist); samples.append([fr[0], fr[1]]); dist += 60.0
-		for sm in samples:
-			var p: Vector2 = sm[0]; var tg: Vector2 = sm[1]; var nn := Vector2(-tg.y, tg.x)
-			var fl := height(p.x, p.y)
-			for o in offs: res[o].append(_wallw(p, nn, -1.0, fl + o) + _wallw(p, nn, 1.0, fl + o))
-		var line := "WIDTH %s:" % g[0]
-		for o in offs:
-			var a: Array = res[o]; a.sort()
-			line += "  +%dм: мин %d / p10 %d / медиана %d" % [int(o), int(a[0]), int(a[int(a.size() * 0.1)]), int(a[a.size() / 2])]
-		print(line)
-
-# --- корабль в самых узких и типичных местах срезок: -- uishot=cutship (кадры в /private/tmp/cuts2/) ---
-func _cutship_step(pf: int) -> void:
-	if pf == 20:
-		ui._show_state("hud"); start_t = 0.0; racing = true; ui.visible = false
-		ship.freeze = true; ship.collision_layer = 0; ship.collision_mask = 0; ship.visible = true
-		for b in bots: (b["rb"] as RigidBody3D).freeze = true; (b["rb"] as RigidBody3D).visible = false
-		DirAccess.make_dir_recursive_absolute("/private/tmp/cuts2")
-		for k in branches.size():
-			var pts: PackedVector2Array = branches[k]["pts"]
-			var tot := 0.0
-			for i in range(1, pts.size()): tot += pts[i].distance_to(pts[i - 1])
-			var ws: Array = []
-			var dist := 600.0
-			while dist < tot - 600.0:
-				var fr := _cut_frame(pts, dist); var p: Vector2 = fr[0]; var nn: Vector2 = fr[2]
-				var fl := height(p.x, p.y)
-				ws.append([_wallw(p, nn, -1.0, fl + 200.0) + _wallw(p, nn, 1.0, fl + 200.0), dist]); dist += 60.0
-			ws.sort_custom(func(a, b): return a[0] < b[0])
-			cc_list.append({"k": k, "d": ws[0][1], "w": ws[0][0], "n": "narrowest"})
-			cc_list.append({"k": k, "d": ws[ws.size() / 2][1], "w": ws[ws.size() / 2][0], "n": "typical"})
-		cc_i = -1; cc_pf0 = pf; cc_on = false
-	if pf < 25 or cc_list.is_empty(): return
-	if cc_i >= 0 and pf - cc_pf0 > 260:
-		var t: Dictionary = cc_list[cc_i]
-		get_viewport().get_texture().get_image().save_png("/private/tmp/cuts2/cut%d_%s_w%d.png" % [int(t["k"]) + 1, String(t["n"]), int(t["w"])])
-		cc_i += 1; cc_pf0 = pf
-	elif cc_i < 0: cc_i = 0; cc_pf0 = pf
-	if cc_i >= cc_list.size(): get_tree().quit(); return
-	if pf == cc_pf0:
-		var t2: Dictionary = cc_list[cc_i]
-		var pts2: PackedVector2Array = branches[int(t2["k"])]["pts"]
-		var fr2 := _cut_frame(pts2, float(t2["d"])); var pp: Vector2 = fr2[0]; var tg: Vector2 = fr2[1]
-		var y := height(pp.x, pp.y) + 200.0
-		var fwd := Vector3(tg.x, 0.0, tg.y)
-		ship.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), Vector3(pp.x, y, pp.y))
-		ship.linear_velocity = Vector3.ZERO; ship.angular_velocity = Vector3.ZERO
-		cc_tf = Transform3D(Basis.IDENTITY, Vector3(pp.x, y + 60.0, pp.y) - fwd * 230.0).looking_at(Vector3(pp.x, y, pp.y) + fwd * 60.0, Vector3.UP)
-		cc_on = true
-
-# --- снимки стартовой сетки: -- uishot=gridcam (кадры в /private/tmp/grid/): сзади, спереди, сверху-сбоку ---
-func _gridcam_step(pf: int) -> void:
-	if pf == 20:
-		ui._show_state("hud"); ui.visible = false; start_t = 99.0; racing = false
-		DirAccess.make_dir_recursive_absolute("/private/tmp/grid")
-	var views := [["back", Vector3(0, 30, 850), Vector3(0, 0, 0)], ["front", Vector3(0, 30, -850), Vector3(0, 0, 0)], ["side", Vector3(1500, 120, 500), Vector3(0, 0, 0)], ["high", Vector3(0, 520, 900), Vector3(0, 0, 0)]]
-	var k := (pf - 40) / 90
-	if pf >= 40 and k < views.size():
-		var v: Array = views[k]
-		var c := Vector3(0.0, START_ALT + GRID_DY * 0.5, 0.0)
-		cc_fov = 80.0; cc_tf = Transform3D(Basis.IDENTITY, c + (v[1] as Vector3)).looking_at(c, Vector3.UP); cc_on = true
-		if (pf - 40) % 90 == 80:
-			get_viewport().get_texture().get_image().save_png("/private/tmp/grid/grid_%s.png" % v[0])
-	elif k >= views.size(): get_tree().quit()
-
-# --- портреты кораблей: -- uishot=liverycam [nofog] (кадры /private/tmp/liv/): у каждого бота справа-спереди и слева-сзади; затем наш корабль ---
-func _shippic_step(pf: int) -> void:                                       # картинка корабля для меню: два прохода на чёрном и белом фоне, альфа считается из разности (tools: menu_v2/mk_shippic.py)
-	if pf == 20:
-		ui._show_state("hud"); ui.visible = false; start_t = 99.0; racing = false
-		for b in bots: (b["rb"] as RigidBody3D).freeze = true; (b["rb"] as RigidBody3D).visible = false
-		ship.freeze = true; ship.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 3000, 0))
-		cam.far = 700.0; world_env.glow_enabled = false
-		world_env.background_mode = Environment.BG_COLOR; world_env.background_color = Color.BLACK
-		world_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; world_env.ambient_light_color = Color(0.62, 0.66, 0.78); world_env.ambient_light_energy = 1.0
-		world_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED; world_env.fog_enabled = false
-		cc_fov = 30.0; cc_on = true
-		cc_tf = Transform3D(Basis.IDENTITY, Vector3(0, 3000, 0) + Vector3(86, 31, -94)).looking_at(Vector3(0, 3000, 0) + Vector3(0, -3, 0), Vector3.UP)
-	if pf == 40:
-		get_viewport().get_texture().get_image().save_png("/private/tmp/shippic_black.png"); world_env.background_color = Color.WHITE
-	if pf == 52:
-		get_viewport().get_texture().get_image().save_png("/private/tmp/shippic_white.png"); get_tree().quit()
-
-func _liverycam_step(pf: int) -> void:
-	if pf == 20:
-		ui._show_state("hud"); ui.visible = false; start_t = 99.0; racing = false
-		DirAccess.make_dir_recursive_absolute("/private/tmp/liv")
-	var n := bots.size() + 1
-	var k := (pf - 40) / 12
-	if pf >= 40 and k < n * 3:
-		var bi := k / 3; var side := k % 3
-		var tgt: Vector3 = ship.global_position if bi == bots.size() else (bots[bi]["rb"] as RigidBody3D).global_position
-		var nm := "ship" if bi == bots.size() else "bot%02d" % bi
-		cc_fov = 42.0
-		var off := Vector3(95, 22, -80) if side == 0 else (Vector3(-95, 25, 80) if side == 1 else Vector3(60, 85, 40))
-		var aim := tgt + Vector3(0, 2, 0)
-		if "cabcam" in OS.get_cmdline_user_args(): off = Vector3(46, 4, -10) if side == 0 else (Vector3(46, 22, -10) if side == 1 else Vector3(-46, 4, -10)); aim = tgt + Vector3(0, 2, -10)
-		if "nosecam" in OS.get_cmdline_user_args(): off = Vector3(32, -6, -78) if side == 0 else (Vector3(-32, -8, -80) if side == 1 else Vector3(0, -18, -90)); aim = tgt + Vector3(0, -5, -43)
-		cc_tf = Transform3D(Basis.IDENTITY, tgt + off).looking_at(aim, Vector3.UP); cc_on = true
-		if (pf - 40) % 12 == 10:
-			get_viewport().get_texture().get_image().save_png("/private/tmp/liv/%s_%s.png" % [nm, ["R", "L", "T"][side]])
-	elif k >= n * 3: get_tree().quit()
