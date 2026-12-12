@@ -257,6 +257,9 @@ var racing := false
 var interior_vis := true
 var interior_forced := false                                               # интерьер включён принудительно: активна кабина; при выходе — по настройке
 var sun_light: DirectionalLight3D
+var part_hp := {}                                                          # деталь -> hp: моторы/крылья/подножки держат несколько ударов; стекло и т.п. без hp
+var damage_smoke := {}                                                     # ключ -> {particles, ms}: дым повреждённых моторов через общий конвейер и бюджеты дыма
+var motors_off := false                                                    # «Моторы»: посадочный выключатель — тяга и удержание высоты полностью отключены
 var sky_ctl
 var bot_engine_mats: Array = []                                             # три общих материала моторов ботов (смена анимации)
 var glow_static_shader: Shader                                              # статичные варианты моторов («Графика»): тот же текст без TIME
@@ -435,9 +438,9 @@ const KEYBIND := [
 	["sh_fwd", "Маневровые: вперёд", KEY_I], ["sh_back", "Маневровые: назад", KEY_K], ["sh_left", "Маневровые: влево", KEY_J], ["sh_right", "Маневровые: вправо", KEY_L],
 	["boost", "Усиление маневровых", KEY_SHIFT],
 	["look_left", "Взгляд влево (из кабины)", KEY_N], ["look_right", "Взгляд вправо (из кабины)", KEY_M], ["look_up", "Взгляд вверх (из кабины)", KEY_B], ["look_down", "Взгляд вниз (из кабины)", KEY_COMMA],
-	["cam", "Камера", KEY_V], ["assist", "Стабилизация вращения", KEY_T], ["grav", "Гравитация", KEY_G], ["interior", "Интерьер", KEY_H], ["lights", "Прожекторы и габариты", KEY_P],
+	["cam", "Камера", KEY_V], ["assist", "Стабилизация вращения", KEY_T], ["grav", "Гравитация", KEY_G], ["motors", "Моторы: вкл/выкл", KEY_S], ["interior", "Интерьер", KEY_H], ["lights", "Прожекторы и габариты", KEY_P],
 	["detach", "Оторвать деталь", KEY_X], ["boom", "Оторвать всё", KEY_Z], ["reset", "Сброс на старт", KEY_R], ["unstick", "Вернуть на трассу (+20 с)", KEY_Y]]
-const KEY_ACTIONS := ["cam", "assist", "grav", "interior", "lights", "detach", "boom", "reset", "unstick"]   # из них часть идёт через InputMap
+const KEY_ACTIONS := ["cam", "assist", "grav", "motors", "interior", "lights", "detach", "boom", "reset", "unstick"]   # из них часть идёт через InputMap
 var keys := {}                                                # id -> physical keycode
 # кнопки/оси геймпада: [id, название, привязка по умолчанию, вид: "m" = стик/курок/кнопка, "b" = только кнопка]
 const PADBIND := [
@@ -447,7 +450,7 @@ const PADBIND := [
 	["thr", "Газ (тяговые)", {"t": "a", "i": JOY_AXIS_TRIGGER_RIGHT, "s": 1}, "m"], ["boost", "Усиление маневровых", {"t": "a", "i": JOY_AXIS_TRIGGER_LEFT, "s": 1}, "m"],
 	["lift_up", "Взлётные: форсаж", {"t": "b", "i": JOY_BUTTON_DPAD_UP, "s": 1}, "m"], ["lift_down", "Взлётные: замедление", {"t": "b", "i": JOY_BUTTON_DPAD_DOWN, "s": 1}, "m"],
 	["assist", "Стабилизация вращения", {"t": "b", "i": JOY_BUTTON_A, "s": 1}, "b"], ["detach", "Оторвать деталь", {"t": "b", "i": JOY_BUTTON_X, "s": 1}, "b"],
-	["cam", "Камера", {"t": "b", "i": JOY_BUTTON_RIGHT_STICK, "s": 1}, "b"], ["interior", "Интерьер", {"t": "b", "i": JOY_BUTTON_BACK, "s": 1}, "b"], ["lights", "Прожекторы и габариты", {"t": "b", "i": JOY_BUTTON_DPAD_LEFT, "s": 1}, "b"],
+	["cam", "Камера", {"t": "b", "i": JOY_BUTTON_RIGHT_STICK, "s": 1}, "b"], ["motors", "Моторы: вкл/выкл", {"t": "b", "i": JOY_BUTTON_DPAD_RIGHT, "s": 1}, "b"], ["interior", "Интерьер", {"t": "b", "i": JOY_BUTTON_BACK, "s": 1}, "b"], ["lights", "Прожекторы и габариты", {"t": "b", "i": JOY_BUTTON_DPAD_LEFT, "s": 1}, "b"],
 	["scheme", "Схема геймпада 1/2", {"t": "b", "i": JOY_BUTTON_Y, "s": 1}, "b"]]
 const PAD_BTN_NAMES := ["A", "B", "X", "Y", "Back", "Guide", "Start", "L3", "R3", "LB", "RB", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →"]
 var pad := {}                                                 # id -> {t: "a"|"b", i: индекс, s: знак}
@@ -1436,11 +1439,11 @@ func poll_static_install(_dt: float) -> Dictionary:
 
 func _setup_input() -> void:
 	if InputMap.has_action("cam"): return                     # после перезагрузки сцены действия уже есть
-	var m := {"cam": keys["cam"], "grav": keys["grav"], "assist": keys["assist"], "detach": keys["detach"], "boom": keys["boom"], "reset": keys["reset"], "unstick": keys["unstick"], "interior": keys["interior"], "lights": keys["lights"], "scheme": KEY_F2, "menu": KEY_ESCAPE, "tech": KEY_F6, "mark": KEY_F5, "help": KEY_F1}
+	var m := {"cam": keys["cam"], "grav": keys["grav"], "assist": keys["assist"], "motors": keys["motors"], "detach": keys["detach"], "boom": keys["boom"], "reset": keys["reset"], "unstick": keys["unstick"], "interior": keys["interior"], "lights": keys["lights"], "scheme": KEY_F2, "menu": KEY_ESCAPE, "tech": KEY_F6, "mark": KEY_F5, "help": KEY_F1}
 	for a in m:
 		InputMap.add_action(a)
 		var ev := InputEventKey.new(); ev.physical_keycode = m[a]; InputMap.action_add_event(a, ev)
-	var jb := {"cam": JOY_BUTTON_RIGHT_STICK, "scheme": JOY_BUTTON_Y, "assist": JOY_BUTTON_A, "detach": JOY_BUTTON_X, "interior": JOY_BUTTON_BACK, "lights": JOY_BUTTON_DPAD_LEFT, "menu": JOY_BUTTON_LEFT_STICK, "mark": JOY_BUTTON_B}
+	var jb := {"cam": JOY_BUTTON_RIGHT_STICK, "scheme": JOY_BUTTON_Y, "assist": JOY_BUTTON_A, "motors": JOY_BUTTON_DPAD_RIGHT, "detach": JOY_BUTTON_X, "interior": JOY_BUTTON_BACK, "lights": JOY_BUTTON_DPAD_LEFT, "menu": JOY_BUTTON_LEFT_STICK, "mark": JOY_BUTTON_B}
 	for a in jb:
 		var ev := InputEventJoypadButton.new(); ev.button_index = jb[a]; InputMap.action_add_event(a, ev)
 	apply_pad()
@@ -2194,7 +2197,7 @@ func _spawn_bots() -> void:                                                  # �
 			for n in rb.get_children():
 				if n is MeshInstance3D and String(n.name) == "SM_Hull_Body": _set_hull_mesh(n as MeshInstance3D, false)      # «Графика»: упрощённый корпус (com и коллизия уже посчитаны)
 		var gg := _bot_genes(i)
-		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()], "lod": lodn})
+		bots.append({"rb": rb, "g": gg, "lane_x": float(gg["lane"]), "lane_y": lerpf(250.0, 1700.0, float(gg["alt_pref"])), "hits": 0, "resp": 0, "vbase": 0.0, "last_s": 0.0, "lap": 0, "prog": 0.0, "rel": 0.0, "rel_init": false, "ct": -999, "path": 0, "fk": 0, "fkd": -1, "fin": false, "fin_t": 0.0, "still": 0.0, "parts": bparts, "ptot": bparts.size(), "eng": beng, "halos": bhalos, "lamps": blamps, "tot": btot, "thr": 0.0, "hold": _grid_pos(slot, cols).y, "grid": _grid_pos(slot, cols), "pv": 0.0, "icd": 0.0, "name": "Третий шанс" if swapped else BOT_NAMES[i % BOT_NAMES.size()], "lod": lodn, "hp": {}})
 
 func _bot_genes(i: int) -> Dictionary:
 	var lst: Array = []
@@ -2507,6 +2510,12 @@ func _step_bots(dt: float) -> void:
 			_log_event("BOT_HIT %s drop=%d s=%d" % [b["name"], int(float(b["pv"]) - sp), int(sv)])
 			_bot_impact(b, pos + vel.normalized() * 25.0 if sp > 1.0 else pos, (float(b["pv"]) - sp) * 2.4)
 		b["pv"] = sp
+		if frame % 30 == 0:                                                                     # дым повреждённых моторов: тот же конвейер и бюджеты
+			for nm3 in b["eng"]:
+				var key3: String = "b%d:%s" % [bi, nm3]
+				if not (b["parts"] as Dictionary).has(nm3): _stop_damage_smoke(key3); continue
+				var fr3 := part_hp_frac(b.get("hp", {}) as Dictionary, nm3)
+				if fr3 >= 0.0 and fr3 < P("damage_smoke_frac"): _ensure_damage_smoke(key3, rb, (b["eng"][nm3]["pos"] as Vector3), false, fr3)
 		# застрял или вылетел — вернуть на трассу
 		b["still"] = float(b["still"]) + dt if vel.length() < 25.0 else 0.0
 		if (float(b["still"]) > 3.0 and start_t <= 0.0) or q.x > 6000.0:
@@ -2567,15 +2576,10 @@ func _bot_virtual(b: Dictionary, dt: float, pth: int) -> void:
 func _bot_impact(b: Dictionary, pos: Vector3, power: float) -> void:
 	var rb: RigidBody3D = b["rb"]
 	var local := rb.to_local(pos)
-	var cand := []
-	for n in b["parts"]: cand.append([((b["parts"][n]) as MeshInstance3D).position.distance_to(local), n])
-	cand.sort_custom(func(x, y): return x[0] < y[0])
-	var cnt := clampi(int(power / 25.0), 0, 4)
-	for i in mini(cnt, cand.size()):
-		if not b["parts"].has(cand[i][1]): continue                    # деталь уже отлетела каскадом (крыло уносит моторы)
-		if cand[i][0] < 14.0 + power * 0.3: _bot_detach(b, cand[i][1], (local - ((b["parts"][cand[i][1]]) as MeshInstance3D).position).normalized() * -1.0)
+	_apply_impact_damage(b["hp"], b["parts"], local, power, func(nm: String, dir: Vector3): _bot_detach(b, nm, dir), func(nm: String): _stop_damage_smoke("b%d:%s" % [bots.find(b), nm]))
 
 func _bot_detach(b: Dictionary, nm: String, dir: Vector3) -> void:
+	_stop_damage_smoke("b%d:%s" % [bots.find(b), nm])
 	var bparts: Dictionary = b["parts"]
 	if not bparts.has(nm): return
 	var rb: RigidBody3D = b["rb"]
@@ -2678,6 +2682,7 @@ func _build_ship() -> void:
 				var sl := _make_spot(mi)
 				if sl != null: spot_lights[nm] = sl
 		if nm.begins_with("SM_Engine_"): _setup_engine(mi)
+	part_hp.clear()
 	health_w0 = 0.0
 	for pn in parts: health_w0 += part_weight(String(pn))
 	_apply_lights()
@@ -2686,6 +2691,8 @@ func _build_ship() -> void:
 	if ship.has_node("SM_Hull_Body"): aabb = (ship.get_node("SM_Hull_Body") as MeshInstance3D).get_aabb()
 	ship.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; ship.center_of_mass = (ship.get_node("SM_Hull_Body") as Node3D).position + aabb.get_center() * ship_sc
 	ship.can_sleep = false; ship.continuous_cd = true
+	var ship_pm := PhysicsMaterial.new(); ship_pm.bounce = 0.35; ship_pm.friction = 0.7
+	ship.physics_material_override = ship_pm                                  # отскок от стен и рельефа: корабли не «прилипают»
 	ship.contact_monitor = true; ship.max_contacts_reported = 4      # удар = настоящее касание; торможение двигателями ударом не считается
 	if not bool(cfg.get("gfx_hull_detail", true)) and ship.has_node("SM_Hull_Body"):
 		_set_hull_mesh(ship.get_node("SM_Hull_Body") as MeshInstance3D, false)                 # «Графика»: упрощённый корпус (com уже посчитан)
@@ -3501,7 +3508,7 @@ func _physics_process(dt: float) -> void:
 	var bs := ship.global_transform.basis
 	var m := ship_mass_kg
 	# --- тяговые: вперёд (-Z), без тормоза ---
-	thr = move_toward(thr, ctrl["thr"], P("main_spool") * dt)
+	thr = move_toward(thr, 0.0 if motors_off else ctrl["thr"], P("main_spool") * dt)                    # «Моторы выкл»: тяга спулится до нуля
 	var f_main := bs * Vector3(0, 0, -1) * m * P("main_acc") * thr * _remaining("main")
 	ship.apply_central_force(f_main)
 	log_engine_force_world += f_main
@@ -3536,7 +3543,7 @@ func _physics_process(dt: float) -> void:
 	if absf(li_raw) > 0.05: lift_hold += dt
 	else: lift_hold = 0.0
 	var li := signf(li_raw) * tune.effort("lift", lift_hold / tune.time_of("lift")) if absf(li_raw) > 0.05 else 0.0
-	if absf(li_raw) > 0.05:
+	if absf(li_raw) > 0.05 and not motors_off:
 		hold_alt = y
 		# форсаж: полная тяга вдоль верха корабля (боковая составляющая сильная), но вертикальная часть ограничена cos^lift_boost_tilt
 		var t_top := m * G * P("lift_max") * _remaining("lift") * P("lift_boost")       # тяга при полном усилии форсажа (в горизонте)
@@ -3547,7 +3554,7 @@ func _physics_process(dt: float) -> void:
 			dbg["cap"] = cap
 			var fv := minf(t_lift, tmax) * cos_t
 			if fv > cap: boost_dump = Vector3.DOWN * (fv - cap)
-	elif gravity_on:
+	elif gravity_on and not motors_off:
 		dbg["want"] = 0.0; dbg["cap"] = 0.0
 		var a_c := P("hold_kp") * (hold_alt - y) - P("hold_kd") * vy
 		if P("hold_acc_max") > 0.0: a_c = minf(a_c, P("hold_acc_max") * pow(maxf(cos_t, 0.0), P("hold_tilt_pow")))      # в крене удержание высоты не раскачивается на полную: корабль больше проваливается
@@ -3571,7 +3578,7 @@ func _physics_process(dt: float) -> void:
 	eng_force.clear()
 	for nm in engines:
 		var e = engines[nm]
-		if e["kind"] != "shunt" or not parts.has(nm): continue
+		if motors_off or e["kind"] != "shunt" or not parts.has(nm): continue
 		var pos: Vector3 = e["pos"]
 		var left := pos.x < 0.0
 		var f := Vector3.ZERO
@@ -3585,7 +3592,7 @@ func _physics_process(dt: float) -> void:
 		eng_force[nm] = fv
 		ship.apply_force(bs * fv * m * P("shunt_acc"), bs * pos)
 		log_engine_force_world += bs * fv * m * P("shunt_acc")
-	if engines.has(NOSE_ENG) and parts.has(NOSE_ENG):                           # «Долгоносик»: форсаж без команд на маневровые = носовой маневровый тормозит (струя вперёд), сила по оси корабля без перекоса
+	if not motors_off and engines.has(NOSE_ENG) and parts.has(NOSE_ENG):                           # «Долгоносик»: форсаж без команд на маневровые = носовой маневровый тормозит (струя вперёд), сила по оси корабля без перекоса
 		var cmd := Vector3(tr.x + gy.y, -gy.x + gy.z, tr.z) if scheme == 0 else Vector3(ctrl["shl"]) + Vector3(ctrl["shr"])
 		var b02: float = clampf(float(ctrl["boost"]), 0.0, 1.0) * (1.0 - clampf(cmd.length(), 0.0, 1.0))
 		var vfw := -bs.z.dot(ship.linear_velocity)                                   # тормозит только пока корабль движется вперёд: назад не разгоняет
@@ -3694,8 +3701,15 @@ func _disqualify() -> void:                                                 # з
 	p_dsq = true; rim_t = 0.0; hold_alt = ship.global_position.y; assist = true
 	ui._show_state("results"); ui._update_results()
 
-func _on_impact(pos: Vector3, power: float) -> void:
+func _on_impact(pos: Vector3, power: float, dv_world: Vector3 = Vector3.ZERO) -> void:
 	if impact_cd > 0.0: return
+	if power >= 14.0:                                                                      # отскок от стен и рельефа: доля потерянной скорости возвращается импульсом от поверхности
+		var ship_hit := false
+		for b in ship.get_colliding_bodies():
+			var rb2 := b as RigidBody3D
+			if rb2 != null and rb2.collision_layer & 8: ship_hit = true; break
+		if not ship_hit and dv_world.length() > 4.0:
+			ship.apply_central_impulse(dv_world.normalized() * ship.mass * minf(dv_world.length() * P("bounce_share"), 40.0))
 	if ship_sfx != null: ship_sfx.impact(power)
 	if power >= 10.0: _add_dent(ship.to_local(pos) / ship_sc, clampf(2.5 + power * 0.06, 2.5, 9.0))
 	_log_event("IMPACT power=%d" % int(power))
@@ -3705,13 +3719,7 @@ func _on_impact(pos: Vector3, power: float) -> void:
 			Input.start_joy_vibration(dev, clampf(power / 160.0, 0.25, 0.9), clampf(power / 100.0, 0.35, 1.0), clampf(0.15 + power / 300.0, 0.15, 0.6))
 	impact_cd = 0.25
 	var local := ship.to_local(pos)
-	var cand := []
-	for n in parts: cand.append([(parts[n] as MeshInstance3D).position.distance_to(local), n])
-	cand.sort_custom(func(a, b): return a[0] < b[0])
-	var cnt := clampi(int(power / 25.0), 0, 4)
-	for i in mini(cnt, cand.size()):
-		if not parts.has(cand[i][1]): continue
-		if cand[i][0] < 14.0 + power * 0.3: _detach(cand[i][1], (local - (parts[cand[i][1]] as MeshInstance3D).position).normalized() * -1.0)
+	_apply_impact_damage(part_hp, parts, local, power, func(nm: String, dir: Vector3): _detach(nm, dir), func(nm: String): _stop_damage_smoke("p:" + nm))
 
 var fx_tex_res: Texture2D
 func _fx_tex() -> Texture2D:
@@ -3873,7 +3881,7 @@ func _realistic_smoke_candidate_wins(player_source: bool, parent: Node3D, pos: V
 
 # Дым и искры из места, где был мотор, и из задней стороны оторвавшегося мотора.
 # Упрощённый режим сохраняет прежние параметры; реалистичный ограничен общим бюджетом частиц.
-func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: float = 1.0, with_sparks: bool = true) -> void:
+func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: float = 1.0, with_sparks: bool = true) -> GPUParticles3D:
 	if evo_mode: return
 	var aabb := AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
 	var smoke: GPUParticles3D = null
@@ -4005,6 +4013,7 @@ func _spark_fx(parent: Node3D, pos: Vector3, dir: Vector3, life_s: float, k: flo
 	if with_sparks:
 		parent.add_child(sparks)
 		sparks.emitting = true
+	return smoke
 	if life_s <= 0.0: return
 	var tm := get_tree().create_timer(life_s)
 	tm.timeout.connect(func():
@@ -4019,6 +4028,7 @@ func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 	if ship_sfx != null: ship_sfx.part_lost(nm)
 	_log_event("DETACH " + nm)
 	var mi: MeshInstance3D = parts[nm]; parts.erase(nm)
+	_stop_damage_smoke("p:" + nm)
 	_lamp_lost(nm)
 	if nm.begins_with("SM_Wing_"):                      # вместе с верхним крылом отлетают его маневровый и верхний прожектор, с нижним — его маневровый
 		var tag := nm.substr(nm.length() - 2)
@@ -4053,7 +4063,63 @@ func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 	await get_tree().create_timer(0.8).timeout
 	if is_instance_valid(rb): rb.collision_mask = 1 | 2 | 8
 
+func part_hp_frac(hp: Dictionary, nm: String) -> float:                      # доля hp детали (0..1); -1 = здоровья нет (стекло и т.п.)
+	var hp_max := _part_hp_max(nm)
+	if hp_max <= 0.0: return -1.0
+	return clampf(float(hp.get(nm, hp_max)) / hp_max, 0.0, 1.0)
+
+func _part_hp_max(nm: String) -> float:
+	if nm.begins_with("SM_Foot_"): return P("part_hp_foot")
+	if nm.begins_with("SM_Engine_") or nm.begins_with("SM_Wing_"): return P("part_hp_engine")
+	return 0.0                                                                # стекло/прожекторы/люки: отрыв как раньше, без hp
+
+# Урон от удара: ближайшая к точке деталь — полный урон, вторая — половину; очень сильный удар отрывает сразу.
+# Хрупкие детали (стекло/прожекторы/люки) отрываются как раньше. Хранилище hp отдельное: у игрока part_hp, у бота b["hp"].
+func _apply_impact_damage(hp: Dictionary, parts_dict: Dictionary, local: Vector3, power: float, detach: Callable, on_detached: Callable) -> void:
+	var cand := []
+	for n in parts_dict: cand.append([((parts_dict[n]) as MeshInstance3D).position.distance_to(local), n])
+	cand.sort_custom(func(a, b): return a[0] < b[0])
+	var radius := 14.0 + power * 0.3
+	var dmg := power * P("part_dmg")
+	var dealt := 0
+	for c in cand:
+		var nm: String = c[1]
+		if not parts_dict.has(nm): continue
+		if c[0] > radius or dealt >= 2: break
+		var dir := (local - ((parts_dict[nm]) as MeshInstance3D).position).normalized() * -1.0
+		var hp_max := _part_hp_max(nm)
+		if hp_max <= 0.0: detach.call(nm, dir); continue
+		var instant_t := P("part_foot_instant") if nm.begins_with("SM_Foot_") else P("part_instant")
+		if power >= instant_t: detach.call(nm, dir)
+		else:
+			var hpv := float(hp.get(nm, hp_max)) - dmg * (0.5 if dealt == 1 else 1.0)
+			hp[nm] = hpv
+			if hpv <= 0.0: detach.call(nm, dir)
+		dealt += 1
+
+func _ensure_damage_smoke(key: String, parent: Node3D, pos: Vector3, player_source: bool, frac: float) -> void:
+	var cur: Dictionary = damage_smoke.get(key, {})
+	var ps = cur.get("particles")
+	if ps != null and is_instance_valid(ps) and (ps as GPUParticles3D).emitting: return
+	if Time.get_ticks_msec() - int(cur.get("ms", -60000)) < 2000: return       # после вытеснения приоритетом даём событийному дыму окно
+	var smoke: GPUParticles3D = _spark_fx(parent, pos, Vector3.UP, 0.0, clampf(1.3 - frac, 0.6, 1.3), false)
+	damage_smoke[key] = {"particles": smoke, "ms": Time.get_ticks_msec()}
+
+func _stop_damage_smoke(key: String) -> void:
+	var cur: Dictionary = damage_smoke.get(key, {})
+	damage_smoke.erase(key)
+	var ps = cur.get("particles")
+	if ps != null and is_instance_valid(ps):
+		(ps as GPUParticles3D).emitting = false
+		get_tree().create_timer(5.0).timeout.connect(func(): if is_instance_valid(ps): ps.queue_free())
+
 func _update_engines() -> void:
+	if frame % 30 == 0:                                                        # дым повреждённых моторов игрока: общий бюджет игрока (3 эмиттера)
+		for nm in engines:
+			var key: String = "p:" + nm
+			if not parts.has(nm): _stop_damage_smoke(key); continue
+			var fr := part_hp_frac(part_hp, nm)
+			if fr >= 0.0 and fr < P("damage_smoke_frac"): _ensure_damage_smoke(key, ship, engines[nm]["pos"], true, fr)
 	for nm in engines:
 		var e = engines[nm]
 		if not parts.has(nm): continue
@@ -4273,7 +4339,7 @@ func _process(dt: float) -> void:
 			for ax in 3:
 				if absf(ld[ax]) > 0.001: tt = minf(tt, ex[ax] / absf(ld[ax]))
 			hp = ship.to_global(hull_aabb.get_center() + ld * tt * 0.9)
-		_on_impact(hp, (prev_speed - sp) * 1.2)
+		_on_impact(hp, (prev_speed - sp) * 1.2, dv)
 	prev_speed = sp; prev_vel = ship.linear_velocity
 	if live and Input.is_action_just_pressed("cam"): cam_mode = (cam_mode + 1) % CAM_MODES.size()
 	if live and Input.is_action_just_pressed("scheme"): scheme = 1 - scheme
@@ -4282,6 +4348,10 @@ func _process(dt: float) -> void:
 	if live and Input.is_action_just_pressed("grav"):
 		gravity_on = not gravity_on; ship.gravity_scale = 1.0 if gravity_on else 0.0
 	if live and Input.is_action_just_pressed("assist"): assist = not assist
+	if live and Input.is_action_just_pressed("motors"):
+		motors_off = not motors_off
+		if not motors_off and is_instance_valid(ship): hold_alt = ship.global_position.y        # включение: держим текущую высоту, без подброса
+		msg_txt = "Моторы выключены" if motors_off else "Моторы запущены"; msg_t = 1.5
 	if live and Input.is_action_just_pressed("detach") and not parts.is_empty(): _detach(parts.keys().pick_random(), Vector3(randf() - 0.5, 0.5, randf() - 0.5))
 	if live and Input.is_action_just_pressed("boom"): p_boom = true; for n in parts.keys(): _detach(n, Vector3(randf() - 0.5, 0.5, randf() - 0.5))
 	if live and Input.is_action_just_pressed("reset"): reload_title = "Сброс на старт"; _reset()
@@ -4341,8 +4411,8 @@ func _process(dt: float) -> void:
 	_lod_update()
 	var h := ship.global_position.y
 	var padn := Input.get_connected_joypads().size()
-	hud.text = "Скорость %d м/с (%d км/ч)   Высота %d м (держим %d)   Газ %d%% (тяга %d м/с²)   Взлётные %.1f g\nСхема %s   Стабилизация вращения %s   Гравитация %s   Геймпад %s   Снос %+d°   Крен %+d°\nПозиция %d/%d   Круг %d   Время %.1f с   Деталей %d   Камера %s   Уровень %s%s" % [
-		ship.linear_velocity.length(), ship.linear_velocity.length() * 3.6, h, hold_alt, thr * 100.0, P("main_acc") * thr, lift_ratio * P("lift_max"), "1 (всё через хвостовые маневровые)" if scheme == 0 else "2 (два джойстика)", "вкл" if assist else "выкл", "вкл" if gravity_on else "выкл", "найден" if padn > 0 else "нет", int(_slip()), int(rad_to_deg(asin(clampf(ship.global_transform.basis.x.y, -1.0, 1.0)))),
+	hud.text = "Скорость %d м/с (%d км/ч)   Высота %d м (держим %d)   Газ %d%% (тяга %d м/с²)   Взлётные %.1f g\nСхема %s   Стабилизация вращения %s   Гравитация %s   Моторы %s   Геймпад %s   Снос %+d°   Крен %+d°\nПозиция %d/%d   Круг %d   Время %.1f с   Деталей %d   Камера %s   Уровень %s%s" % [
+		ship.linear_velocity.length(), ship.linear_velocity.length() * 3.6, h, hold_alt, thr * 100.0, P("main_acc") * thr, lift_ratio * P("lift_max"), "1 (всё через хвостовые маневровые)" if scheme == 0 else "2 (два джойстика)", "вкл" if assist else "выкл", "вкл" if gravity_on else "выкл", "выкл" if motors_off else "вкл", "найден" if padn > 0 else "нет", int(_slip()), int(rad_to_deg(asin(clampf(ship.global_transform.basis.x.y, -1.0, 1.0)))),
 		rank, bots.size() + 1, maxi(lap + 1, 1), race_t, parts.size(), CAM_MODES[cam_mode], LEVEL_NAMES[_lvl()], ("\nСТАРТ через %d" % int(ceil(start_t)) if start_t > 0.0 else "") + ("\nФИНИШ! время %.1f с, место %d" % [p_fin_t, rank] if p_fin else "")]
 	help.text = _help_text()
 	if shot_mode and "detshot" in OS.get_cmdline_user_args() and frame >= 20 and not det_done:

@@ -672,6 +672,8 @@ func _draw_hp(c: Control) -> void:
 		var ok := _alive(nm); var eng := String(nm).begins_with("SM_Engine_")
 		if ok:
 			var fillc := Color(GOOD, 0.9) if eng else Color(GOOD, 0.3)
+			var hf: float = main.part_hp_frac(main.part_hp, nm)
+			if hf >= 0.0 and hf < 1.0: fillc = fillc.lerp(Color(DANGER, 0.9 if eng else 0.5), 1.0 - hf)   # повреждённая деталь желтеет/краснеет
 			if belly and plan_lift.has(nm): fillc = Color(zc, 0.95)
 			c.draw_colored_polygon(poly, fillc)
 			var pl2 := poly.duplicate(); pl2.append(pl2[0]); c.draw_polyline(pl2, INK if eng else GOOD, 1.5 if eng else 2.0, true)
