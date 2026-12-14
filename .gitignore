@@ -9,7 +9,7 @@ Base ship BACKUP*/
 *_autosave_*.blend
 *.tmp
 # автогенерируемые логи полёта
-flight_log.*
+flight_log.csv
 # модели: в репозитории только актуальный исходник корабля (spaceship_4.blend); старые версии и промежуточные копии остаются локально
 Base ship/spaceship_3*.blend
 Base ship/spaceship_4_*.blend
