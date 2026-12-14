@@ -263,7 +263,7 @@ const LEVEL_TAGS := ["Случайно попал на трассу", "Чест�
 # гашение «неносовой» инерции: [вбок, вверх-вниз, усиление при тяге главных], 1/с; Ветеран = как раньше; Киборг = как Ветеран, но без помощи
 var prev_lvl := -1
 func _lvl() -> int: return clampi(int(cfg["level"]), 0, 4)
-var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true}
+var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true, "gfx_terrain_lite": false}
 var static_mode := false
 var static_unavailable := false
 var static_track_verified := false
@@ -1267,6 +1267,7 @@ func _sync_time_scale() -> void:
 
 func _process(dt: float) -> void:
 	_update_smoke_emitters()
+	if not debris.is_empty(): _cleanup_debris(dt)
 	_sync_physics()                                                         # сервер физики следует за Engine.time_scale (мир заморожен/разморожен)
 	_intro_fade_step()                                                         # вуаль склеек слайдов вступления
 	if Engine.get_process_frames() == 400 and "reloadtest" in OS.get_cmdline_user_args() and not Engine.has_meta("rt_done"):          # проверка перезапуска с экраном загрузки
@@ -1584,6 +1585,11 @@ func set_gfx_terrain_textures(v: bool) -> void:                             # «
 	if terr_mat != null: terr_mat.set_shader_parameter("flat_colors", 0.0 if v else 1.0)
 	_save_cfg()
 
+func set_gfx_terrain_lite(v: bool) -> void:                                # «Графика»: облегчённый шейдер рельефа; выкл = полный вид
+	cfg["gfx_terrain_lite"] = v
+	if terr_mat != null: terr_mat.set_shader_parameter("terrain_lite", 1.0 if v else 0.0)
+	_save_cfg()
+
 func set_gfx_sky_clouds(v: bool) -> void:                                   # «Графика»: обычное небо; выкл = градиент без облаков
 	cfg["gfx_sky_clouds"] = v
 	if sky_ctl != null: sky_ctl.set_simple(not v)
@@ -1595,8 +1601,9 @@ func set_gfx_sky_clouds(v: bool) -> void:                                   # «
 func gfx_preset_index() -> int:                                             # какой пресет совпадает с текущими ключами; -1 = «Свой»
 	for i in C.GFX_PRESETS.size():
 		var ok := true
-		for k in ["gfx_hull_detail", "gfx_interior", "gfx_engine_anim", "gfx_shadows", "gfx_terrain_textures", "gfx_sky_clouds"]:
-			if bool((C.GFX_PRESETS[i] as Dictionary)[k]) != bool(cfg.get(k, true)): ok = false; break
+		for k in ["gfx_hull_detail", "gfx_interior", "gfx_engine_anim", "gfx_shadows", "gfx_terrain_textures", "gfx_sky_clouds", "gfx_terrain_lite"]:
+			var dflt := false if k == "gfx_terrain_lite" else true
+			if bool((C.GFX_PRESETS[i] as Dictionary)[k]) != bool(cfg.get(k, dflt)): ok = false; break
 		if ok: return i
 	return -1
 
@@ -1609,6 +1616,7 @@ func apply_gfx_preset(i: int) -> void:
 	set_gfx_shadows(bool(p["gfx_shadows"]))
 	set_gfx_terrain_textures(bool(p["gfx_terrain_textures"]))
 	set_gfx_sky_clouds(bool(p["gfx_sky_clouds"]))
+	set_gfx_terrain_lite(bool(p["gfx_terrain_lite"]))
 
 func _cockpit_eye() -> Vector3:                                           # глаза пилота: по центру мостика над спинками кресел, в координатах корабля
 	var sn := ship.get_node_or_null("SM_Cabin_Seats") as MeshInstance3D
@@ -1732,6 +1740,7 @@ func _pdmg():
 func _on_impact(pos: Vector3, power: float, dv_world: Vector3 = Vector3.ZERO) -> void: _pdmg()._on_impact(pos, power, dv_world)
 func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void: _pdmg()._detach(nm, dir)
 func _bot_impact(b: Dictionary, pos: Vector3, power: float) -> void: _pdmg()._bot_impact(b, pos, power)
+func _cleanup_debris(dt: float = 0.0) -> void: _pdmg()._cleanup_debris(dt)
 func _lamp_lost(nm: String) -> void: _pdmg()._lamp_lost(nm)
 func part_hp_frac(hp: Dictionary, nm: String) -> float: return _pdmg().part_hp_frac(hp, nm)
 func _part_hp_max(nm: String) -> float: return _pdmg()._part_hp_max(nm)

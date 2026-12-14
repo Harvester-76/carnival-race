@@ -89,7 +89,16 @@ const SIG_PATH := "user://progress.sig"
 const REALISTIC_SMOKE_MAX_PLAYER_EMITTERS := 3
 const REALISTIC_SMOKE_MAX_DEBRIS_EMITTERS := 2
 const REALISTIC_SMOKE_PARTICLES_PER_EMITTER := 180
+const DEBRIS_MAX := 40                       # одновременно живущих крупных обломков (моторы, крылья): старые удаляются сразу при превышении
+const DEBRIS_SMALL_MAX := 40                 # одновременно живущих мелких обломков (стёкла, прожекторы, люки, подножки)
+const DEBRIS_MAX_AGE_S := 45.0               # крупный обломок удаляется через столько секунд после отрыва
+const DEBRIS_MAX_DIST_M := 16000.0           # ...или когда остался дальше этого от корабля
+const DEBRIS_SMALL_MAX_AGE_S := 30.0         # то же для мелких обломков
+const DEBRIS_SMALL_MAX_DIST_M := 2000.0
+const DEBRIS_ABOVE_CEIL_S := 5.0             # обломок выше потолка трассы (RIM_Y) удаляется через столько секунд
+const DEBRIS_STILL_S := 2.0                  # неподвижный обломок (скорость <= DEBRIS_STILL_SPEED) удаляется через столько секунд
+const DEBRIS_STILL_SPEED := 0.5              # м/с: порог «скорость уменьшилась до нуля»
 const GFX_PRESETS := [
-	{"name": "Красиво", "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true},
-	{"name": "Средне", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true},
-	{"name": "Быстро", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": false, "gfx_shadows": false, "gfx_terrain_textures": false, "gfx_sky_clouds": false}]
+	{"name": "Красиво", "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true, "gfx_terrain_lite": false},
+	{"name": "Средне", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true, "gfx_terrain_lite": false},
+	{"name": "Быстро", "gfx_hull_detail": false, "gfx_interior": false, "gfx_engine_anim": false, "gfx_shadows": false, "gfx_terrain_textures": false, "gfx_sky_clouds": false, "gfx_terrain_lite": true}]

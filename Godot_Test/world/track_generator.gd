@@ -265,6 +265,7 @@ func _build_world() -> void:
 	m.terr_mat = m.TERRAIN_MATERIAL_FACTORY.create_material(m.TERRAIN_LAYER_STACK)
 	m.terr_mat.set_shader_parameter("sun_direction_world", sun.global_basis.z.normalized())     # тени от карнизов пластов в шейдере считают от направления солнца
 	m.terr_mat.set_shader_parameter("flat_colors", 0.0 if bool(m.cfg.get("gfx_terrain_textures", true)) else 1.0)   # «Графика»: выкл = однотонный рельеф
+	m.terr_mat.set_shader_parameter("terrain_lite", 1.0 if bool(m.cfg.get("gfx_terrain_lite", false)) else 0.0)    # «Графика»: облегчённый шейдер рельефа
 
 func _build_far_field(region: Rect2) -> void:                             # за границей области трассы — четыре плоскости до бесконечности (статичные, без отверстий, вровень с плато)
 	# Только Static: его рельеф не зависит от корабля. Область плоскости никогда не пересекают: внутри неё выпеченные чанки плюс ровные

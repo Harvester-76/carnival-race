@@ -2,6 +2,8 @@ class_name PartDamage
 extends RefCounted
 ## Урон деталям, отрыв и вмятины. Пишет/читает поля главного узла m.*
 
+const C := preload("res://config/game_config.gd")
+
 var m
 
 func _init(main) -> void:
@@ -40,7 +42,7 @@ func _bot_detach(b: Dictionary, nm: String, dir: Vector3) -> void:
 	mi.get_parent().remove_child(mi); mi.transform = Transform3D.IDENTITY; d.add_child(mi)
 	d.linear_velocity = rb.linear_velocity + rb.global_transform.basis * (dir + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5)) * 12.0
 	d.angular_velocity = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 3.0
-	m.debris.append(d)
+	_track_debris(d, _is_small_part(nm))
 	if is_eng: m._spark_fx(d, mi.get_aabb().get_center(), Vector3.UP, 6.0, 0.3)
 
 func _lamp_lost(nm: String) -> void:
@@ -99,13 +101,64 @@ func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 	mi.get_parent().remove_child(mi); mi.transform = Transform3D.IDENTITY; rb.add_child(mi)
 	rb.linear_velocity = m.ship.linear_velocity + m.ship.global_transform.basis * (dir + Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5)) * 12.0
 	rb.angular_velocity = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 3.0
-	m.debris.append(rb)
+	_track_debris(rb, _is_small_part(nm))
 	if not fx_info.is_empty():
 		m._spark_fx(m.ship, fx_info["spos"], fx_info["sdir"], 0.0, 1.0)                                  # из корабля, где был мотор
 		var back: Vector3 = (fx_info["cen"] as Vector3) - (fx_info["ldir"] as Vector3) * ((fx_info["ext"] as Vector3).dot((fx_info["ldir"] as Vector3).abs()) * 0.5)
 		m._spark_fx(rb, back, -(fx_info["ldir"] as Vector3), 10.0, 0.8)                                  # из тыльной стороны оторвавшегося мотора
 	await m.get_tree().create_timer(0.8).timeout
 	if is_instance_valid(rb): rb.collision_mask = 1 | 2 | 8
+
+func _is_small_part(nm: String) -> bool:                                 # всё, что не моторы и не крылья: стёкла, прожекторы, люки, подножки
+	return not (nm.begins_with("SM_Engine") or nm.begins_with("SM_Wing"))
+
+func _track_debris(d: RigidBody3D, small: bool = false) -> void:        # учёт обломков: отдельные рамки по количеству для крупных и мелких
+	m.debris.append(d)
+	d.set_meta("debris_born_ms", Time.get_ticks_msec())
+	d.set_meta("debris_small", small)
+	d.set_meta("debris_above_s", 0.0)
+	d.set_meta("debris_still_s", 0.0)
+	var cap: int = C.DEBRIS_SMALL_MAX if small else C.DEBRIS_MAX
+	while true:
+		var same := 0
+		for x in m.debris:
+			if is_instance_valid(x) and bool(x.get_meta("debris_small", false)) == small: same += 1
+		if same <= cap: break
+		for j in m.debris.size():
+			var x = m.debris[j]
+			if not is_instance_valid(x) or bool(x.get_meta("debris_small", false)) != small: continue
+			x.queue_free(); m.debris.remove_at(j); break
+
+func _cleanup_debris(dt: float = 0.0) -> void:                           # рамки жизни: возраст, дистанция, потолок, остановка, освобождённые узлы
+	if m.debris.is_empty(): return
+	var now := Time.get_ticks_msec()
+	var ship_ok := is_instance_valid(m.ship)
+	var sp: Vector3 = m.ship.global_position if ship_ok else Vector3.ZERO
+	var ceil_y: float = m.RIM_Y
+	var i := 0
+	while i < m.debris.size():
+		var d = m.debris[i]
+		if not is_instance_valid(d):
+			m.debris.remove_at(i); continue
+		var small := bool(d.get_meta("debris_small", false))
+		var max_age: float = C.DEBRIS_SMALL_MAX_AGE_S if small else C.DEBRIS_MAX_AGE_S
+		var max_dist: float = C.DEBRIS_SMALL_MAX_DIST_M if small else C.DEBRIS_MAX_DIST_M
+		var age_s := float(now - int(d.get_meta("debris_born_ms", now))) / 1000.0
+		var kill := age_s > max_age
+		if not kill and ship_ok and d.global_position.distance_squared_to(sp) > max_dist * max_dist: kill = true
+		if not kill and dt > 0.0:
+			var above_s: float = float(d.get_meta("debris_above_s", 0.0))
+			above_s = (above_s + dt) if d.global_position.y > ceil_y else 0.0
+			d.set_meta("debris_above_s", above_s)
+			if above_s >= C.DEBRIS_ABOVE_CEIL_S: kill = true
+		if not kill and dt > 0.0:
+			var still_s: float = float(d.get_meta("debris_still_s", 0.0))
+			still_s = (still_s + dt) if d.linear_velocity.length() <= C.DEBRIS_STILL_SPEED else 0.0
+			d.set_meta("debris_still_s", still_s)
+			if still_s >= C.DEBRIS_STILL_S: kill = true
+		if kill:
+			d.queue_free(); m.debris.remove_at(i); continue
+		i += 1
 
 func part_hp_frac(hp: Dictionary, nm: String) -> float:                      # доля hp детали (0..1); -1 = здоровья нет (стекло и т.п.)
 	var hp_max = _part_hp_max(nm)
@@ -151,6 +204,7 @@ func _add_dent(po: Vector3, r: float) -> void:                            # вм
 		m.dents.append(Vector4(po.x, po.y, po.z, r))
 	var arr = PackedVector4Array(); arr.resize(8)
 	for i in m.dents.size(): arr[i] = m.dents[i]
-	for m in m.hull_mats:
-		(m as ShaderMaterial).set_shader_parameter("dents", arr); (m as ShaderMaterial).set_shader_parameter("dent_n", float(m.dents.size()))
+	var dent_n := float(m.dents.size())
+	for hm in m.hull_mats:
+		(hm as ShaderMaterial).set_shader_parameter("dents", arr); (hm as ShaderMaterial).set_shader_parameter("dent_n", dent_n)
 
