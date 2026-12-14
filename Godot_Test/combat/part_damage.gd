@@ -62,7 +62,7 @@ func _on_impact(pos: Vector3, power: float, dv_world: Vector3 = Vector3.ZERO) ->
 	if power >= 10.0: _add_dent(m.ship.to_local(pos) / m.ship_sc, clampf(2.5 + power * 0.06, 2.5, 9.0))
 	m._log_event("IMPACT power=%d" % int(power))
 	m.shake_imp = clampf(power / 80.0, 0.0, 1.6)
-	if bool(m.cfg.get("rumble", true)):                                       # вибрация геймпада: сильнее от силы удара (на Windows работает, на Mac зависит от контроллера)
+	if bool(m.cfg.get("rumble", true)) and DisplayServer.get_name() != "headless":   # вибрация геймпада; в headless-прогонах её не запускаем, иначе она остаётся висеть после выхода
 		for dev in Input.get_connected_joypads():
 			Input.start_joy_vibration(dev, clampf(power / 160.0, 0.25, 0.9), clampf(power / 100.0, 0.35, 1.0), clampf(0.15 + power / 300.0, 0.15, 0.6))
 	m.impact_cd = 0.25

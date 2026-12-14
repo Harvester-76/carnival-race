@@ -153,6 +153,7 @@ func _fix_materials(mi: MeshInstance3D, tex: Dictionary, sc: float = 1.0, is_pla
 				sm.shader = m.hull_bite_shader; sm.set_shader_parameter("bite_on", 1.0); sm.set_shader_parameter("bite_c", bt["c"]); sm.set_shader_parameter("bite_r", float(bt["r"]))
 			sm.set_shader_parameter("two_sided", 1.0 if tex.get("two_sided", false) else 0.0); sm.set_shader_parameter("alb", tex["alb"]); sm.set_shader_parameter("rgh", tex["rgh"]); sm.set_shader_parameter("mtl", tex["mtl"])
 			sm.set_shader_parameter("offset", mi.position / sc); sm.set_shader_parameter("decal", tex["dec"]); sm.set_shader_parameter("dec_o", m.hull_pos0)
+			sm.set_shader_parameter("dent_deform", 1.0 if String(mi.name) == "SM_Hull_Body" else 0.0)       # вершины продавливаем только на толстой обшивке корпуса: тонкие крылья и их цилиндры иначе выворачивает
 			if String(mi.name).begins_with("SM_Wing_Bot_") and (tex["alb"] as Texture2D).resource_path.contains("hull_albedo"): sm.set_shader_parameter("wbot", 1.0)       # у «Третьего шанса» и ботов без ливреи: новые полоски на нижних крыльях
 			mi.set_surface_override_material(i, sm)
 

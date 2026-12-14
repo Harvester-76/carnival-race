@@ -133,6 +133,8 @@ var help: Label
 var impact_cd := 0.0
 var prev_speed := 0.0
 var last_contact_f := -999
+var last_contact_pos := Vector3.ZERO         # мировая точка контакта корабля с опорой (из физического шага)
+var last_contact_pos_ok := false
 var shake_imp := 0.0
 var prev_v_c := Vector3.ZERO
 var accel_vec_s := Vector3.ZERO
@@ -725,6 +727,7 @@ var detail_swap_t := 0.0
 var chunk_tick := 0                      # свой счётчик кадров отрисовки: frame стоит, когда время остановлено (меню, пауза)
 var hull_aabb := AABB(Vector3(-24, -6, -28), Vector3(48, 12, 56))
 func _exit_tree() -> void:
+	for dev in Input.get_connected_joypads(): Input.stop_joy_vibration(dev)     # не оставляем геймпад вибрировать после выхода/аварийного закрытия
 	_log_close("application_exit")
 	for k in chunk_jobs.keys(): WorkerThreadPool.wait_for_task_completion(chunk_jobs[k])
 	chunk_jobs.clear()
@@ -987,7 +990,13 @@ func _physics_process(dt: float) -> void:
 	if fly: _dev()._fly_step(dt); return
 	if soak: _dev()._soak_sync()
 	if impact_cd > 0.0: impact_cd -= dt
-	if ship.get_contact_count() > 0: last_contact_f = frame
+	if ship.get_contact_count() > 0:
+		last_contact_f = frame
+		var cst := PhysicsServer3D.body_get_direct_state(ship.get_rid())
+		if cst != null and cst.get_contact_count() > 0:
+			var csum := Vector3.ZERO
+			for ci in cst.get_contact_count(): csum += cst.get_contact_local_position(ci)
+			last_contact_pos = csum / float(cst.get_contact_count()); last_contact_pos_ok = true
 	if racing and not p_fin:
 		var psp := ship.linear_velocity.length()
 		if p_hit_cd > 0.0: p_hit_cd -= dt
@@ -1429,9 +1438,11 @@ func _process(dt: float) -> void:
 	var live: bool = ui.state == "hud"
 	var sp := ship.linear_velocity.length()
 	if impact_cd <= 0.0 and prev_speed - sp > 12.0 and frame - last_contact_f <= 24:
-		var dv: Vector3 = ship.linear_velocity - prev_vel                          # толчок направлен от стенки: точка удара на противоположной стороне корпуса
+		var dv: Vector3 = ship.linear_velocity - prev_vel                          # толчок направлен от стенки
 		var hp: Vector3 = ship.global_position
-		if dv.length() > 1.0:
+		if last_contact_pos_ok and frame - last_contact_f <= 24:
+			hp = last_contact_pos                                                   # точка удара — реальный контакт корпуса (а не проекция по направлению толчка)
+		elif dv.length() > 1.0:
 			var ld: Vector3 = (ship.global_transform.basis.inverse() * (-dv)).normalized()
 			var ex: Vector3 = hull_aabb.size * 0.5
 			var tt: float = 1e9

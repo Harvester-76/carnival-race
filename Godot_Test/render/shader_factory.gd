@@ -27,14 +27,17 @@ uniform float wb_x0 = 11.4;
 uniform float wb_x1 = 18.4;                                         // от корпуса до этой |x|
 uniform vec4 dents[8];                                             // вмятины от ударов: xyz — центр в координатах po, w — радиус
 uniform float dent_n = 0.0;
+uniform float dent_deform = 1.0;                                  // 1 = вмятины продавливают вершины (толстая обшивка корпуса); 0 = только цвет/нормаль (тонкие крылья и цилиндры)
 float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float vn(vec3 p){ vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
 varying vec3 po; varying vec3 no;
 void vertex(){
   po = VERTEX + offset; no = NORMAL;
-  float dep = 0.0;
-  for (int i = 0; i < 8; i++){ if (float(i) >= dent_n) break; vec4 dd = dents[i]; float k = 1.0 - smoothstep(0.0, dd.w, distance(po, dd.xyz)); dep = max(dep, k * dd.w * (0.16 + 0.14 * vn(po * 2.3))); }
-  VERTEX -= NORMAL * dep;
+  if (dent_deform > 0.5) {
+    float dep = 0.0;
+    for (int i = 0; i < 8; i++){ if (float(i) >= dent_n) break; vec4 dd = dents[i]; float k = 1.0 - smoothstep(0.0, dd.w, distance(po, dd.xyz)); dep = max(dep, k * dd.w * (0.16 + 0.14 * vn(po * 2.3))); }
+    VERTEX -= NORMAL * dep;
+  }
 }
 float hexedge(vec2 ab){
   float H = W * 0.8660254;
