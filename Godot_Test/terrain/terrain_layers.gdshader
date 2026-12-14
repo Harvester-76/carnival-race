@@ -227,9 +227,11 @@ vec4 sample_layer(int layer, vec3 p, vec3 n, vec3 view_world, float cam_dist, ou
 	bool height_on = has_layer_height(layer);
 	bool textured = has_layer_albedo(layer);
 
-	vec2 uvx = parallax_uv(layer, uv_x * scale, view_world.zy, view_world.x, scale, depth, steps);
-	vec2 uvy = parallax_uv(layer, uv_y * scale, view_world.xz, view_world.y, scale, depth, steps);
-	vec2 uvz = parallax_uv(layer, uv_z * scale, view_world.xy, view_world.z, scale, depth, steps);
+	// Вдали параллакс меньше пикселя, а рельеф уже затух (normal_fade_end): не тратим 3 прохода по карте высот.
+	bool parallax_on = cam_dist < normal_fade_end;
+	vec2 uvx = parallax_on ? parallax_uv(layer, uv_x * scale, view_world.zy, view_world.x, scale, depth, steps) : uv_x * scale;
+	vec2 uvy = parallax_on ? parallax_uv(layer, uv_y * scale, view_world.xz, view_world.y, scale, depth, steps) : uv_y * scale;
+	vec2 uvz = parallax_on ? parallax_uv(layer, uv_z * scale, view_world.xy, view_world.z, scale, depth, steps) : uv_z * scale;
 
 	// Detail scale: the same map tiled finer, for grain the macro sample cannot carry.
 	vec2 dux = uvx * detail_scale_factor;
@@ -301,28 +303,30 @@ vec4 sample_layer(int layer, vec3 p, vec3 n, vec3 view_world, float cam_dist, ou
 		float macro_w = world_factor * (1.0 - smoothstep(normal_fade_start, normal_fade_end, dist));
 		float detail_w = world_factor * detail_scale_factor * detail_normal_weight * detail_vis;
 
-		height_gradient(layer, uvx, eps, gx, gy);
-		height_gradient(layer, uvy, eps, gxy, gyy);
-		height_gradient(layer, uvz, eps, gxz, gyz);
-		if (detail_on) {
-			float dgx = 0.0;
-			float dgy = 0.0;
-			height_gradient(layer, dux, eps, dgx, dgy);
-			gx = gx * macro_w + dgx * detail_w;
-			gy = gy * macro_w + dgy * detail_w;
-			height_gradient(layer, duy, eps, dgx, dgy);
-			gxy = gxy * macro_w + dgx * detail_w;
-			gyy = gyy * macro_w + dgy * detail_w;
-			height_gradient(layer, duz, eps, dgx, dgy);
-			gxz = gxz * macro_w + dgx * detail_w;
-			gyz = gyz * macro_w + dgy * detail_w;
-		} else {
+		// Нулевой вес — нулевой вклад: за normal_fade_end макро-градиенты не нужны совсем, а без detail_on не нужны и мелкие.
+		if (macro_w > 0.0) {
+			height_gradient(layer, uvx, eps, gx, gy);
+			height_gradient(layer, uvy, eps, gxy, gyy);
+			height_gradient(layer, uvz, eps, gxz, gyz);
 			gx *= macro_w;
 			gy *= macro_w;
 			gxy *= macro_w;
 			gyy *= macro_w;
 			gxz *= macro_w;
 			gyz *= macro_w;
+		}
+		if (detail_on) {
+			float dgx = 0.0;
+			float dgy = 0.0;
+			height_gradient(layer, dux, eps, dgx, dgy);
+			gx += dgx * detail_w;
+			gy += dgy * detail_w;
+			height_gradient(layer, duy, eps, dgx, dgy);
+			gxy += dgx * detail_w;
+			gyy += dgy * detail_w;
+			height_gradient(layer, duz, eps, dgx, dgy);
+			gxz += dgx * detail_w;
+			gyz += dgy * detail_w;
 		}
 
 		vec3 nx = normalize(vec3(sign(n.x), -gy, -gx));
@@ -364,9 +368,12 @@ vec4 sample_stack(float height_m, vec3 p, vec3 n, vec3 view_world, float cam_dis
 			// from polished gem bands into the neighbouring matte rock.
 			float gloss_blend = smoothstep(boundary - gloss_transition_m, boundary + gloss_transition_m, height_m);
 			vec3 lower_normal;
-			vec3 upper_normal;
 			vec4 lower = sample_layer(i, p, n, view_world, cam_dist, lower_normal);
-			vec4 upper = sample_layer(i + 1, p, n, view_world, cam_dist, upper_normal);
+			vec3 upper_normal = lower_normal;
+			vec4 upper = lower;
+			if (blend > 0.0) {                                               // вне полосы перехода вклад верхнего пласта ровно нулевой — второй сэмпл не нужен
+				upper = sample_layer(i + 1, p, n, view_world, cam_dist, upper_normal);
+			}
 			metallic = mix(sample_layer_metallic(i), sample_layer_metallic(i + 1), gloss_blend);
 			specular = mix(sample_layer_specular(i), sample_layer_specular(i + 1), gloss_blend);
 			slope_factor = mix(sample_layer_slope_factor(i), sample_layer_slope_factor(i + 1), blend);
