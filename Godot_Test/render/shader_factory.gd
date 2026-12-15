@@ -114,6 +114,7 @@ void fragment(){
 	m.flame_shader.code = """shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never;
 uniform float power = 0.0;
+uniform float run = 1.0;
 uniform vec3 col_core = vec3(0.85, 0.95, 1.0);
 uniform vec3 col_edge = vec3(0.1, 0.35, 1.0);
 uniform float fast = 0.0;                 // 1 = быстрая тонкая струя (маневровые)
@@ -121,25 +122,26 @@ varying float t;
 void vertex(){ t = VERTEX.y + 0.5; }
 void fragment(){
   float sp = 1.0 + fast * 2.2;
-  float f = 0.8 + 0.2 * sin(TIME * 55.0 * sp + t * 20.0 * (1.0 + fast * 3.0)) * sin(TIME * 31.0 * sp);
+  float f = 0.8 + 0.2 * sin(TIME * 55.0 * sp - t * 20.0 * (1.0 + fast * 3.0)) * sin(TIME * 31.0 * sp);
   f = mix(f, 0.55 + 0.45 * sin(TIME * 170.0 - t * 70.0), fast * 0.6);
   float edge = pow(clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.2);
   vec3 c = mix(col_edge, col_core, (1.0 - t) * edge);
-  ALBEDO = c * (1.5 + power * 3.0);
-  ALPHA = clamp(pow(1.0 - t, 1.4) * edge * f * clamp(power * 2.5, 0.0, 1.0), 0.0, 1.0);
+  ALBEDO = c * (1.5 + power * 3.0) * run;
+  ALPHA = clamp(pow(1.0 - t, 1.4) * edge * f * clamp(power * 2.5, 0.0, 1.0), 0.0, 1.0) * run;
 }"""
 	m.glow_shader = Shader.new()
 	m.glow_shader.code = """shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never;
 uniform float power = 0.0;
+uniform float run = 1.0;
 void fragment(){
   // плоский мерцающий диск у среза мотора, как было раньше, но чуть прозрачнее прежнего: поверх него светятся лопасти (m.blade_shader)
   float f = 0.6 + 0.34 * sin(TIME * 40.0) + 0.26 * sin(TIME * 23.7 + 1.3) + 0.2 * sin(TIME * 67.0 + 0.4);       // сильное неровное мерцание: три несоизмеримые частоты, яркость гуляет от почти нуля до ~1,4
   f = max(f, 0.05);
   f *= f * 0.6 + 0.7;                                                                                   // провалы глубже, пики резче
   vec3 col = mix(vec3(0.02, 0.2, 1.0), vec3(0.35, 0.65, 1.0), clamp(power * 1.4, 0.0, 1.0));   // в покое мерцает синим, с тягой светлеет к голубому
-  ALBEDO = col * (0.4 + power * 2.5) * f;
-  ALPHA = clamp(0.1 + power * 0.6, 0.0, 1.0);
+  ALBEDO = col * (0.4 + power * 2.5) * f * run;
+  ALPHA = clamp(0.1 + power * 0.6, 0.0, 1.0) * run;
 }"""
 	m.marker_shader = Shader.new()
 	m.marker_shader.code = """shader_type spatial;
@@ -225,6 +227,7 @@ void fragment(){
 	m.blade_shader.code = """shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never;
 uniform float power = 0.0;
+uniform float run = 1.0;
 instance uniform vec3 ctr = vec3(0.0);
 instance uniform vec3 axis = vec3(0.0, 0.0, 1.0);
 instance uniform float rad_g = 0.0;
@@ -253,13 +256,14 @@ void fragment(){
   float amb = atten * fade * ring * outw * 1.7;                                      // грани в тени ядра (прожилки между лопастями) тоже светятся, но глубоким холодным синим
   vec3 c = mix(vec3(0.60, 0.95, 1.0), vec3(0.0, 0.20, 0.95), smoothstep(0.1, 1.1, dist));   // у ядра горячий голубой, дальше холодный синий
   float flick = 0.85 + 0.07 * sin(TIME * (2.0 + power * 20.0)) + 0.08 * sin(TIME * 41.0 + 0.7) + 0.05 * sin(TIME * 23.7 + 1.3);      // свет на лопастях заметно дрожит вместе с диском
-  ALBEDO = (c * k + vec3(0.0, 0.14, 0.95) * amb) * (1.8 + power * 3.5) * flick;
+  ALBEDO = (c * k + vec3(0.0, 0.14, 0.95) * amb) * (1.8 + power * 3.5) * flick * run;
   ALPHA = 1.0;
 }"""
 	m.core_shader = Shader.new()
 	m.core_shader.code = """shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform float power = 0.0;
+uniform float run = 1.0;
 instance uniform vec3 ctr = vec3(0.0);
 instance uniform vec3 axis = vec3(0.0, 0.0, 1.0);
 instance uniform float rad = 0.0;
@@ -301,7 +305,7 @@ void fragment(){
   float zone = 1.0 - smoothstep(0.3, 0.62, r);                                      // тление только в самой центральной области ядра, дальше прежний градиент без изменений
   float m = mix(1.0, 0.72 + 0.56 * smoothstep(0.2, 0.8, e), zone);
   c = mix(c, vec3(0.45, 0.78, 1.0), clamp((m - 1.0) * 0.9, 0.0, 0.3));              // в разгоревшихся пятнах чуть светлее и горячее
-  ALBEDO = c * (1.3 + power * 1.5) * (1.0 - 0.4 * s2) * flick * m;
+  ALBEDO = c * (1.3 + power * 1.5) * (1.0 - 0.4 * s2) * flick * m * run;
 }"""
 	m.marker_lod_shader = Shader.new()                                           # дальней модели (ship_lod.gd): центры шаров записаны в вершины (CUSTOM0), а не в параметры узла
 	m.marker_lod_shader.code = m.marker_shader.code.replace("instance uniform vec3 mctr = vec3(0.0);\n", "").replace("void vertex(){", "void vertex(){\n  vec3 mctr = CUSTOM0.xyz;")

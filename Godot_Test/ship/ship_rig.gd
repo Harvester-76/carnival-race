@@ -295,6 +295,29 @@ func _dead_engine_look(mi: MeshInstance3D) -> void:
 			else:
 				var dm = StandardMaterial3D.new(); dm.albedo_color = Color(0.1, 0.1, 0.11); dm.roughness = 0.8; dm.metallic = 0.6; mi.set_surface_override_material(i, dm)
 
+func _engine_dead_look(e: Dictionary) -> void:                              # погасший мотор выглядит как отвалившийся: без свечения, ядро — корпус мотора
+	if bool(e.get("dead_look", false)): return
+	var mi: MeshInstance3D = e["mi"]
+	if mi.mesh == null: return
+	if not e.has("look_saved"):
+		var saved := {}
+		for i in mi.mesh.get_surface_count():
+			var mat = mi.mesh.surface_get_material(i)
+			if mat != null and (mat.resource_name == "MAT_Engine_Glow" or mat.resource_name == "MAT_Engine_Core"):
+				saved[i] = mi.get_surface_override_material(i)
+		e["look_saved"] = saved; e["overlay_saved"] = mi.material_overlay
+	e["dead_look"] = true
+	_dead_engine_look(mi)
+
+func _engine_live_look(e: Dictionary) -> void:                              # вернуть светящиеся поверхности при розжиге
+	if not bool(e.get("dead_look", false)): return
+	var mi: MeshInstance3D = e["mi"]
+	if mi.mesh == null: return
+	for i in (e.get("look_saved", {}) as Dictionary):
+		mi.set_surface_override_material(int(i), (e["look_saved"] as Dictionary)[i])
+	mi.material_overlay = e.get("overlay_saved")
+	e["dead_look"] = false
+
 func _apply_interior() -> void:
 	for n in m.ship.get_children():
 		if n is MeshInstance3D and (n.name.begins_with("SM_Cabin") or n.name.begins_with("SM_Cargo") or n.name.begins_with("SM_Corridor") or n.name.begins_with("SM_Room")): n.visible = m.interior_vis

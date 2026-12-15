@@ -155,6 +155,8 @@ var sun_light: DirectionalLight3D
 var part_hp := {}                                                          # деталь -> hp: моторы/крылья/подножки держат несколько ударов; стекло и т.п. без hp
 var damage_smoke := {}                                                     # ключ -> {particles, ms}: дым повреждённых моторов через общий конвейер и бюджеты дыма
 var motors_off := false                                                    # «Моторы»: посадочный выключатель — тяга и удержание высоты полностью отключены
+var eng_vis_on := 1.0                                                      # визуальная готовность моторов 0..1: плавное гашение и розжиг
+var eng_vis_clock := 0.0                                                   # локальное время мерцания при переключении моторов
 var sky_ctl
 var bot_engine_mats: Array = []                                             # три общих материала моторов ботов (смена анимации)
 var glow_static_shader: Shader                                              # статичные варианты моторов («Графика»): тот же текст без TIME
@@ -1237,7 +1239,13 @@ func set_smoke_quality(value: int) -> void:
 # Упрощённый режим сохраняет прежние параметры; реалистичный ограничен общим бюджетом частиц.
 # Урон от удара: ближайшая к точке деталь — полный урон, вторая — половину; очень сильный удар отрывает сразу.
 # Хрупкие детали (стекло/прожекторы/люки) отрываются как раньше. Хранилище hp отдельное: у игрока part_hp, у бота b["hp"].
-func _update_engines() -> void:
+func _update_engines(dt: float) -> void:
+	var target_on := 0.0 if motors_off else 1.0
+	eng_vis_on = move_toward(eng_vis_on, target_on, dt * (1.3 if motors_off else 1.7))
+	eng_vis_clock += dt
+	var trans := clampf(absf(target_on - eng_vis_on) * 3.0, 0.0, 1.0)          # мерцание только во время перехода
+	var fl := clampf(0.55 + 0.28 * sin(eng_vis_clock * 47.0) + 0.22 * sin(eng_vis_clock * 83.0 + 1.3), 0.08, 1.0)
+	var vis := eng_vis_on * lerpf(1.0, fl, trans)
 	if frame % 30 == 0:                                                        # дым повреждённых моторов игрока: общий бюджет игрока (3 эмиттера)
 		for nm in engines:
 			var key: String = "p:" + nm
@@ -1253,22 +1261,35 @@ func _update_engines() -> void:
 		var e = engines[nm]
 		if not parts.has(nm): continue
 		var p := 0.0
-		var d: Vector3 = e["dir"]
 		var kind: String = e["kind"]
-		if kind == "main": p = thr
-		elif kind == "lift": p = clampf(lift_ratio * 2.2, 0.0, 1.0)
+		var d: Vector3 = e.get("vis_dir", e["dir"])
+		if kind == "main":
+			p = thr
+			d = e["dir"]
+		elif kind == "lift":
+			p = clampf(lift_ratio * 2.2, 0.0, 1.0)
+			d = e["dir"]
 		else:
 			var f: Vector3 = eng_force.get(nm, Vector3.ZERO)
 			p = clampf(f.length() * (1.8 if kind == "nose" else 0.45), 0.0, 1.0)
-			d = -f.normalized() if f.length() > 0.02 else Vector3.DOWN      # струя бьёт против силы
+			if f.length() > 0.02: d = -f.normalized()                           # струя бьёт против силы
+		var p_tgt := 0.0 if motors_off else p
+		var pv: float = float(e.get("p_vis", p))
+		pv = move_toward(pv, p_tgt, dt * (1.5 if motors_off else 12.0))
+		e["p_vis"] = pv; e["vis_dir"] = d
 		var pivot: Node3D = e["pivot"]
-		var L := 0.5 + p * (28.0 if kind == "main" else 9.0 if kind == "lift" else 15.0)
-		if kind == "shunt" or kind == "nose": L = 1.0 + p * 15.0                           # маневровые: длинные тонкие быстрые струи
+		var L := 0.5 + pv * (28.0 if kind == "main" else 9.0 if kind == "lift" else 15.0)
+		if kind == "shunt" or kind == "nose": L = 1.0 + pv * 15.0                           # маневровые: длинные тонкие быстрые струи
 		var r: float = e["r"] * (0.55 if (kind == "shunt" or kind == "nose") else 1.0)
 		if d.length() > 0.01:
 			pivot.basis = Basis(Quaternion(Vector3.UP, d.normalized())) * Basis.from_scale(Vector3(r, L, r))
-		(e["fmat"] as ShaderMaterial).set_shader_parameter("power", p)
-		for mt in e["mats"]: (mt as ShaderMaterial).set_shader_parameter("power", p)
+		(e["fmat"] as ShaderMaterial).set_shader_parameter("power", pv)
+		(e["fmat"] as ShaderMaterial).set_shader_parameter("run", vis)
+		for mt in e["mats"]:
+			(mt as ShaderMaterial).set_shader_parameter("power", pv)
+			(mt as ShaderMaterial).set_shader_parameter("run", vis)
+		if vis <= 0.01: _rig()._engine_dead_look(e)
+		else: _rig()._engine_live_look(e)
 
 func _set_tech(on: bool) -> void:
 	tech_open = on; tune.root.visible = on
@@ -1523,7 +1544,7 @@ func _process(dt: float) -> void:
 	if not static_mode and chunk_tick % 4 == 0: _update_chunks(6)
 	else: _build_ready(6, 3500)
 	_depenetrate(dt)
-	_update_engines()
+	_update_engines(dt)
 	_camera(dt)
 	_lod_update()
 	var h := ship.global_position.y
