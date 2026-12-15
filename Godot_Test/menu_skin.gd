@@ -638,45 +638,69 @@ func _tg_icon(c: Vector2, sc: float, bg: Color = Color("27A7E7"), fg: Color = Co
 	draw_colored_polygon(PackedVector2Array([P.call(-8.0, -0.5), P.call(7.5, -7.0), P.call(4.5, 8.0), P.call(-0.5, 3.5), P.call(-3.0, 7.0), P.call(-3.5, 2.0), P.call(4.0, -4.0), P.call(-5.0, 1.0)]), fg)
 
 func _draw_about() -> void:
-	_bg_img("about"); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.96)], [0.46, Color(0.012, 0.024, 0.063, 0.9)], [0.66, Color(0.012, 0.024, 0.063, 0.5)], [0.84, Color(0.012, 0.024, 0.063, 0.1)]])
-	_grad_v(Rect2(0, 700, 1600, 200), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.9))
+	_bg_img("about")
+	_grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.97)], [0.52, Color(0.012, 0.024, 0.063, 0.91)], [0.78, Color(0.012, 0.024, 0.063, 0.56)], [1.0, Color(0.012, 0.024, 0.063, 0.28)]])
+	_grad_v(Rect2(0, 700, 1600, 200), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.92))
 	draw_rect(Rect2(24, 24, 1552, 852), Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
 	var mw := f_title.get_string_size("МЕНЮ", HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
 	_txt(f_title, Vector2(120, 60 + 54), "МЕНЮ", 30, STEEL)
 	_tri(Vector2(120 + mw + 22, 60 + 54), 16, 1, ORANGE)
 	_txt_sh(f_title, Vector2(120 + mw + 48, 60 + 40), "ОБ ИГРЕ", 64, ICE, 4.0)
 	draw_dashed_line(Vector2(120, 60 + 86), Vector2(1480, 60 + 86), Color("24335E"), 2.0, 8.0)
-	var y := 176.0
-	_txt_sh(f_title, Vector2(120, y + 24), "Карнавальская Гонка", 44, ORANGE, 4.0); y += 56.0
-	_txt(f_t6, Vector2(120, y + 14), String(card.get("version", "")), 26, STEEL); y += 50.0
-	y += _para(f_t6, Vector2(120, y), String(card.get("about", "")), 24, ICE, 840.0, 31.0) + 8.0
-	_txt(f_t8, Vector2(120, y + 12), "КОМАНДА", 22, STEEL); y += 34.0
-	draw_line(Vector2(120, y), Vector2(940, y), Color(STEEL.r, STEEL.g, STEEL.b, 0.3), 2.0); y += 10.0
-	for i in items.size():
-		var it: Dictionary = items[i]; var on := i == sel
-		var r := Rect2(94, y, 856, 48)
-		_box(r, Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.16) if on else Color(0, 0, 0, 0), ORANGE if on else Color(0, 0, 0, 0), 3 if on else 0, 8)
-		if on: _tri(Vector2(116, y + 24), 18, 1, ORANGE)
-		_txt(f_t6, Vector2(146, y + 24), String(it.get("role", "")), 24, STEEL)
-		_txt(f_t7, Vector2(430, y + 24), String(it.get("name", "")), 28, ICE)
+
+	# Верхняя зона: название и краткое описание на всю ширину, без конкуренции с карточками.
+	_txt_sh(f_title, Vector2(120, 176 + 24), "Карнавальская Гонка", 44, ORANGE, 4.0)
+	_txt(f_t6, Vector2(120, 232 + 14), String(card.get("version", "")), 24, STEEL)
+	_para(f_t6, Vector2(120, 278), String(card.get("about", "")), 23, ICE, 1360.0, 29.0)
+
+	_txt(f_t8, Vector2(120, 382), "АВТОРСТВО И ТВОРЧЕСКИЙ ВКЛАД", 21, STEEL)
+	draw_line(Vector2(120, 414), Vector2(1480, 414), Color(STEEL.r, STEEL.g, STEEL.b, 0.3), 2.0)
+
+	# Карточки располагаются сеткой: две колонки и широкая нижняя карточка.
+	var card_rects := [
+		Rect2(94, 430, 690, 96), Rect2(816, 430, 690, 96),
+		Rect2(94, 538, 690, 96), Rect2(816, 538, 690, 96),
+		Rect2(94, 646, 1412, 96)
+	]
+	for i in mini(items.size(), card_rects.size()):
+		var it: Dictionary = items[i]
+		var r: Rect2 = card_rects[i]
+		var on := i == sel
+		_box(r, Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.15) if on else Color(0.012, 0.024, 0.063, 0.54), ORANGE if on else Color(STEEL.r, STEEL.g, STEEL.b, 0.22), 3 if on else 1, 9)
+		if on: _tri(Vector2(r.position.x + 22, r.position.y + 24), 15, 1, ORANGE)
+		var tx := r.position.x + 42
+		_txt(f_t7, Vector2(tx, r.position.y + 22), String(it.get("role", "")), 17, STEEL)
+		_txt(f_t8, Vector2(tx, r.position.y + 49), String(it.get("name", "")), 26, ICE)
+		var desc_w := r.size.x - 64.0
+		if bool(it.get("links", false)): desc_w -= 250.0
+		elif String(it.get("tg", "")) != "" or String(it.get("vk", "")) != "" or String(it.get("gh", "")) != "": desc_w -= 150.0
+		var desc := String(it.get("d", ""))
+		var desc_lines := _wrap(f_t4, desc, 16, desc_w)
+		var dy := r.position.y + 72
+		for j in mini(2, desc_lines.size()):
+			_txt(f_t4, Vector2(tx, dy + 8), desc_lines[j], 16, Color(SOFT.r, SOFT.g, SOFT.b, 0.95))
+			dy += 18.0
+		# Небольшие маркеры ссылок справа; реальные переходы остаются на A.
+		var bx := r.end.x - 18.0
 		if bool(it.get("links", false)):
-			var bx := 940.0
 			for lk in [["SoundCloud", Color("FF5500")], ["VK", Color("0077FF")]]:
-				var lw := f_t7.get_string_size(lk[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 58.0
-				bx -= lw; _box(Rect2(bx, y + 5, lw, 38), lk[1], Color(0, 0, 0, 0), 0, 8)
-				_box(Rect2(bx + 6, y + 10, 28, 28), Color.WHITE, Color(0, 0, 0, 0), 0, 6); _txt(f_t8, Vector2(bx + 6, y + 24), "♪" if lk[0] == "SoundCloud" else "VK", 14, lk[1], HORIZONTAL_ALIGNMENT_CENTER, 28)
-				_txt(f_t7, Vector2(bx + 42, y + 24), lk[0], 20, Color.WHITE); bx -= 10.0
-		elif String(it.get("tg", "")) != "":                                       # одна ссылка: Телеграм-канал
-			var vw := f_t7.get_string_size("Telegram", HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 58.0; var vx := 940.0 - vw
-			_box(Rect2(vx, y + 5, vw, 38), Color("27A7E7"), Color(0, 0, 0, 0), 0, 8)
-			_tg_icon(Vector2(vx + 20, y + 24), 1.0, Color.WHITE, Color("27A7E7"))
-			_txt(f_t7, Vector2(vx + 42, y + 24), "Telegram", 20, Color.WHITE)
-		elif String(it.get("gh", "")) != "":                                       # одна ссылка: страница проекта на GitHub
-			var gw := f_t7.get_string_size("GitHub", HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 58.0; var gx := 940.0 - gw
-			_box(Rect2(gx, y + 5, gw, 38), Color("24292F"), Color(0, 0, 0, 0), 0, 8)
-			_box(Rect2(gx + 6, y + 10, 28, 28), Color.WHITE, Color(0, 0, 0, 0), 0, 14); _txt(f_t8, Vector2(gx + 6, y + 24), "</>", 14, Color("24292F"), HORIZONTAL_ALIGNMENT_CENTER, 28)
-			_txt(f_t7, Vector2(gx + 42, y + 24), "GitHub", 20, Color.WHITE)
-		y += 54.0
+				var lw := f_t7.get_string_size(lk[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 44.0
+				bx -= lw
+				_box(Rect2(bx, r.position.y + 12, lw, 30), lk[1], Color(0, 0, 0, 0), 0, 7)
+				_txt(f_t7, Vector2(bx + 8, r.position.y + 27), lk[0], 16, Color.WHITE)
+				bx -= 8.0
+		elif String(it.get("tg", "")) != "":
+			var vw := f_t7.get_string_size("Telegram", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22.0
+			bx -= vw; _box(Rect2(bx, r.position.y + 12, vw, 30), Color("27A7E7"), Color(0, 0, 0, 0), 0, 7)
+			_txt(f_t7, Vector2(bx + 10, r.position.y + 27), "Telegram", 16, Color.WHITE)
+		elif String(it.get("vk", "")) != "":
+			var vw := f_t7.get_string_size("VK", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22.0
+			bx -= vw; _box(Rect2(bx, r.position.y + 12, vw, 30), Color("0077FF"), Color(0, 0, 0, 0), 0, 7)
+			_txt(f_t7, Vector2(bx + 10, r.position.y + 27), "VK", 16, Color.WHITE)
+		elif String(it.get("gh", "")) != "":
+			var gw := f_t7.get_string_size("GitHub", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22.0
+			bx -= gw; _box(Rect2(bx, r.position.y + 12, gw, 30), Color("24292F"), Color(0, 0, 0, 0), 0, 7)
+			_txt(f_t7, Vector2(bx + 10, r.position.y + 27), "GitHub", 16, Color.WHITE)
 	_hint_bar(1480.0, 756.0, hint)
 
 func _draw_project() -> void:                                                # «Об игре › О проекте»: слева разделы, справа текст выбранного
