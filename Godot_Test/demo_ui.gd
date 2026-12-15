@@ -81,7 +81,7 @@ func open_link(name: String, url: String, qr: String) -> void:               # �
 	link_cur = {"name": name, "url": url, "qr": qr}; goto_page("link")
 const GITHUB_URL := "https://github.com/Harvester-76/carnival-race"
 const LINKS := ["https://vk.ru/re_cycle", "https://m.soundcloud.com/cored_bitch"]
-const ABOUT_TEXT := "Демо-прототип космической гонки по мотивам цикла Ольги Громыко «Космоолухи»: гонка на транспортных кораблях по каньону планеты Карнавал. Идея игры возникла под впечатлением от иллюстраций ManekiNeko с кораблями этой вселенной. Написан на Godot %s (физика Jolt) для обкатки управления, трассы и ботов. Одна трасса, двенадцать участников, пять уровней сложности и четыре корабля. Собран для показа идеи. Подробности — в разделе «Планы и режимы» ниже."
+const ABOUT_TEXT := "Демо-прототип космической гонки по мотивам цикла Ольги Громыко «Космоолухи». Идея игры возникла под впечатлением от иллюстраций ManekiNeko с кораблями этой вселенной. Прототип на Godot %s (физика Jolt): одна трасса, четыре корабля, двенадцать участников и пять уровней сложности."
 const ACH := [
 	{"id": "finish", "title": "Первый блин", "cond": "Дойти до финиша."},
 	{"id": "podium", "title": "На подиуме", "cond": "Финишировать в тройке."},
@@ -480,8 +480,13 @@ func _page_items() -> Array:
 		"project":
 			for ps in PROJECT_SECTIONS: it.append({"t": ps["t"], "body": ps["body"]})
 		"about":
-			it = [{"role": "Проект", "name": "Планы и режимы…", "d": "A — подробнее о проекте", "a": func(): goto_page("project")}, {"role": "Автор идеи и разработчик", "name": "Harvester", "tg": "https://t.me/another_test_subject", "d": "A — Telegram-канал", "a": func(): open_link("Telegram-канал Harvester", "https://t.me/another_test_subject", "tg")}, {"role": "Художник и дизайнер", "name": "ManekiNeko", "vk": "https://vk.ru/natalyzyko", "d": "Концепты четырёх кораблей для этой вселенной; планируется использование с разрешения автора и с указанием авторства. A — страница ManekiNeko", "a": func(): open_link("ManekiNeko — VK", "https://vk.ru/natalyzyko", "vk")}, {"role": "Исходники", "name": "GitHub", "gh": GITHUB_URL, "d": "A — страница проекта на GitHub", "a": func(): open_link("Проект на GitHub", GITHUB_URL, "github")},
-				{"role": "Музыка · предоставлена с разрешения", "name": "Re:Cycle", "links": true, "lk": about_link, "d": "Музыка предоставлена автором, не создавалась специально для игры. ◀ ▶ выбрать ссылку, A открыть", "s": func(d): about_link = posmod(about_link + d, 2), "a": func(): open_link(["Re:Cycle — VK", "Re:Cycle — SoundCloud"][about_link], LINKS[about_link], ["vk_music", "soundcloud"][about_link])}]
+			it = [
+				{"role": "Проект", "name": "Планы и режимы", "d": "Подробное описание проекта, режимов игры, трассы и планов разработки.", "a": func(): goto_page("project")},
+				{"role": "Автор идеи и разработчик", "name": "Harvester", "tg": "https://t.me/another_test_subject", "d": "Автор идеи и основной разработчик демо-прототипа.", "a": func(): open_link("Telegram-канал Harvester", "https://t.me/another_test_subject", "tg")},
+				{"role": "Художник и дизайнер", "name": "ManekiNeko", "vk": "https://vk.ru/natalyzyko", "d": "Автор концептов четырёх кораблей этой вселенной. Их использование запланировано с разрешения автора и с указанием авторства; в демо они пока не включены.", "a": func(): open_link("ManekiNeko — VK", "https://vk.ru/natalyzyko", "vk")},
+				{"role": "Исходники проекта", "name": "GitHub", "gh": GITHUB_URL, "d": "Репозиторий проекта и исходный код демо.", "a": func(): open_link("Проект на GitHub", GITHUB_URL, "github")},
+				{"role": "Музыка · предоставлена автором", "name": "Re:Cycle", "links": true, "lk": about_link, "d": "Музыкальные композиции предоставлены автором с разрешения. Они не создавались специально для игры. ◀ ▶ выбрать ссылку, A открыть", "s": func(d): about_link = posmod(about_link + d, 2), "a": func(): open_link(["Re:Cycle — VK", "Re:Cycle — SoundCloud"][about_link], LINKS[about_link], ["vk_music", "soundcloud"][about_link])}
+			]
 		"ach":
 			var got: Dictionary = main.cfg.get("ach", {})
 			for a in ACH:
