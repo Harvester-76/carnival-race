@@ -481,11 +481,11 @@ func _page_items() -> Array:
 			for ps in PROJECT_SECTIONS: it.append({"t": ps["t"], "body": ps["body"]})
 		"about":
 			it = [
-				{"role": "Проект", "name": "Планы и режимы", "d": "Подробное описание проекта, режимов игры, трассы и планов разработки.", "a": func(): goto_page("project")},
-				{"role": "Автор идеи и разработчик", "name": "Harvester", "tg": "https://t.me/another_test_subject", "d": "Автор идеи и основной разработчик демо-прототипа.", "a": func(): open_link("Telegram-канал Harvester", "https://t.me/another_test_subject", "tg")},
-				{"role": "Художник и дизайнер", "name": "ManekiNeko", "vk": "https://vk.ru/natalyzyko", "d": "Автор концептов четырёх кораблей этой вселенной. Их использование запланировано с разрешения автора и с указанием авторства; в демо они пока не включены.", "a": func(): open_link("ManekiNeko — VK", "https://vk.ru/natalyzyko", "vk")},
-				{"role": "Исходники проекта", "name": "GitHub", "gh": GITHUB_URL, "d": "Репозиторий проекта и исходный код демо.", "a": func(): open_link("Проект на GitHub", GITHUB_URL, "github")},
-				{"role": "Музыка · предоставлена автором", "name": "Re:Cycle", "links": true, "lk": about_link, "d": "Музыкальные композиции предоставлены автором с разрешения. Они не создавались специально для игры. ◀ ▶ выбрать ссылку, A открыть", "s": func(d): about_link = posmod(about_link + d, 2), "a": func(): open_link(["Re:Cycle — VK", "Re:Cycle — SoundCloud"][about_link], LINKS[about_link], ["vk_music", "soundcloud"][about_link])}
+				{"role": "Проект", "name": "Планы и режимы", "d": "Описание режимов, трассы, ограничений демо и планов на Unreal.", "a": func(): goto_page("project")},
+				{"role": "Автор идеи и разработчик", "name": "Harvester", "tg": "https://t.me/another_test_subject", "d": "Автор идеи и разработчик Godot-демо.", "a": func(): open_link("Telegram-канал Harvester", "https://t.me/another_test_subject", "tg")},
+				{"role": "Художник и дизайнер", "name": "ManekiNeko", "vk": "https://vk.ru/natalyzyko", "d": "Четыре концепта кораблей; использование запланировано с разрешения и с указанием авторства.", "a": func(): open_link("ManekiNeko — VK", "https://vk.ru/natalyzyko", "vk")},
+				{"role": "Исходники проекта", "name": "GitHub", "gh": GITHUB_URL, "d": "Исходный код и история разработки проекта.", "a": func(): open_link("Проект на GitHub", GITHUB_URL, "github")},
+				{"role": "Музыка · предоставлена автором", "name": "Re:Cycle", "links": true, "lk": about_link, "d": "Композиции предоставлены автором с разрешения; не писались специально для игры. ◀ ▶ выбрать ссылку, A открыть", "s": func(d): about_link = posmod(about_link + d, 2), "a": func(): open_link(["Re:Cycle — VK", "Re:Cycle — SoundCloud"][about_link], LINKS[about_link], ["vk_music", "soundcloud"][about_link])}
 			]
 		"ach":
 			var got: Dictionary = main.cfg.get("ach", {})
