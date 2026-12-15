@@ -37,6 +37,17 @@ The following repositories were reviewed during a targeted provenance check of t
 - **Copyright notice:** Copyright 2020 Duarte David
 - **Project status:** Fork/adaptation of GodotSimpleExplosionVFX, reviewed as a technical reference; no code or assets identified as incorporated.
 
+## Approved concepts planned for future use
+
+### ManekiNeko — four spaceship concepts
+
+- **Creator:** ManekiNeko
+- **Artist/designer profile:** https://vk.ru/natalyzyko
+- **Material:** Four existing spaceship concepts created for the same fictional universe.
+- **Permission:** Permission to use the concepts has been granted on the condition that the artist is credited.
+- **Project status:** Approved for planned future use; the concepts are not included in the current Godot demo.
+- **Credit:** ManekiNeko must be credited wherever these concepts are used in the game and in the project's credits/materials.
+
 ## Maintenance
 
 When adding, removing, or replacing third-party assets, update this file with the exact source, creator, license, required notices, and any restrictions. Keep a copy or archived record of the source license/terms where practical.
