@@ -115,19 +115,45 @@ void fragment(){
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never;
 uniform float power = 0.0;
 uniform float run = 1.0;
-uniform vec3 col_core = vec3(0.85, 0.95, 1.0);
-uniform vec3 col_edge = vec3(0.1, 0.35, 1.0);
+uniform vec3 col_core = vec3(0.85, 0.95, 1.00);   // как у простого конуса: светлая горячая середина
+uniform vec3 col_edge = vec3(0.10, 0.35, 1.00);   // как у простого конуса: холодный синий край
 uniform float fast = 0.0;                 // 1 = быстрая тонкая струя (маневровые)
+uniform float root_band = 0.14;           // градиент начала: колебания прозрачности только у сопла
+uniform float tip_band = 0.24;            // градиент конца: рваный прозрачный срез
+uniform float flame_blur = 2.0;           // размытие текстуры пламени: уровни мипмапа (0 = чётко, 1-2 = мягче)
+uniform sampler2D flame_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D wind_tex : filter_linear_mipmap, repeat_enable;
 varying float t;
-void vertex(){ t = VERTEX.y + 0.5; }
+void vertex(){
+  t = VERTEX.y + 0.5;
+  float sp = 1.0 + fast * 1.8;
+  float bend = pow(t, 1.5);                                             // конец струи свободнее основания
+  vec2 wuv = vec2(UV.x * 2.0 + TIME * (0.14 + fast * 0.22), t * 1.8 - TIME * (0.85 + fast * 1.2) * sp);
+  float w1 = textureLod(wind_tex, wuv, 0.0).r;
+  float w2 = textureLod(wind_tex, wuv * vec2(1.7, 1.15) + vec2(0.31, TIME * 0.27), 0.0).r;
+  VERTEX.xz += (vec2(w1, w2) * 2.0 - 1.0) * bend * 0.55;                // колыхание: конус гнётся и развевается
+  VERTEX.y += (w2 - 0.5) * bend * 0.12;                                 // конец то вытягивается, то поджимается
+}
 void fragment(){
-  float sp = 1.0 + fast * 2.2;
-  float f = 0.8 + 0.2 * sin(TIME * 55.0 * sp - t * 20.0 * (1.0 + fast * 3.0)) * sin(TIME * 31.0 * sp);
-  f = mix(f, 0.55 + 0.45 * sin(TIME * 170.0 - t * 70.0), fast * 0.6);
-  float edge = pow(clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.2);
-  vec3 c = mix(col_edge, col_core, (1.0 - t) * edge);
-  ALBEDO = c * (1.5 + power * 3.0) * run;
-  ALPHA = clamp(pow(1.0 - t, 1.4) * edge * f * clamp(power * 2.5, 0.0, 1.0), 0.0, 1.0) * run;
+  float sp = 1.0 + fast * 1.8;
+  vec2 fuv = vec2(UV.x * 2.0 + TIME * (0.10 + fast * 0.16), t * 1.55 - TIME * (1.25 + fast * 1.6) * sp);
+  float f1 = textureLod(flame_tex, fuv, flame_blur).r;
+  float f2 = textureLod(flame_tex, fuv * vec2(0.62, 0.78) + vec2(0.23 + TIME * 0.06, -TIME * (0.55 + fast * 0.8)), flame_blur).r;
+  float flame = clamp((f1 * 0.82 + f2 * 0.53) * 2.2, 0.0, 1.6);
+  float fcl = clamp(flame, 0.0, 1.0);                                    // еле заметные флуктуации текстуры
+  vec2 wuv = vec2(UV.x * 2.0 + TIME * (0.14 + fast * 0.22), t * 1.8 - TIME * (0.85 + fast * 1.2) * sp);
+  float wn = texture(wind_tex, wuv).r;
+  float wn2 = texture(wind_tex, wuv * vec2(1.7, 1.15) + vec2(0.31, TIME * 0.27)).r;
+  float edge = pow(clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.15);
+  float cut = smoothstep(0.22, 0.68, wn * 0.62 + wn2 * 0.38);
+  float root_g = 1.0 - smoothstep(0.0, root_band, t);
+  float tip_g = smoothstep(1.0 - tip_band, 1.0, t);
+  float ends = mix(1.0, cut, tip_g) * mix(1.0, 0.55 + 0.45 * cut, root_g);         // прозрачность гуляет только на градиентах начала и конца
+  float a_shape = pow(max(1.0 - t, 0.0), 1.4) * edge * ends;
+  vec3 c = mix(col_edge, col_core, clamp((1.0 - t) * edge * (0.92 + 0.08 * fcl), 0.0, 1.0));
+  float flick = 0.93 + 0.07 * sin(TIME * (28.0 + fast * 24.0) + wn * 5.0);
+  ALBEDO = c * (1.5 + power * 3.0) * (0.90 + 0.14 * fcl) * flick * run;
+  ALPHA = clamp(a_shape * (0.93 + 0.07 * fcl) * flick, 0.0, 1.0) * clamp(power * 2.5, 0.0, 1.0) * run;
 }"""
 	m.glow_shader = Shader.new()
 	m.glow_shader.code = """shader_type spatial;

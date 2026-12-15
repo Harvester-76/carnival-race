@@ -269,9 +269,13 @@ func _setup_engine(mi: MeshInstance3D) -> void:
 			var bl = ShaderMaterial.new(); bl.shader = m.blade_shader if anim else m.blade_static_shader; mi.material_overlay = bl; mats.append(bl); bl.set_meta("anim_kind", "blade")
 	var pivot = Node3D.new(); pivot.position = noz; mi.add_child(pivot)
 	var cone = CylinderMesh.new(); cone.top_radius = 0.0; cone.bottom_radius = 1.0; cone.height = 1.0
-	cone.radial_segments = 24; cone.rings = 1; cone.cap_top = false; cone.cap_bottom = false
+	cone.radial_segments = 24; cone.rings = 10; cone.cap_top = false; cone.cap_bottom = false     # кольца нужны, чтобы конус плавно гнулся и развевался к концу
 	var fm = MeshInstance3D.new(); fm.mesh = cone; fm.position = Vector3(0, 0.5, 0); fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var smf = ShaderMaterial.new(); smf.shader = m.flame_shader if bool(m.cfg.get("gfx_engine_anim", true)) else m.flame_static_shader; fm.material_override = smf; pivot.add_child(fm); smf.set_meta("anim_kind", "flame")
+	var ftx := load("res://assets/fx/flame_pan_cyl45.png") as Texture2D
+	var wtx := load("res://assets/fx/flame_wind_noise.png") as Texture2D
+	if ftx != null: smf.set_shader_parameter("flame_tex", ftx)
+	if wtx != null: smf.set_shader_parameter("wind_tex", wtx)
 	if kind == "shunt" or kind == "nose": smf.set_shader_parameter("fast", 1.0)
 	if "flames" in OS.get_cmdline_user_args(): print("FLAME ", nm, " pos=", mi.transform * noz, " dir=", dir, " r=", snappedf(r, 0.01))
 	m.engines[nm] = {"kind": kind, "mi": mi, "pivot": pivot, "fmat": smf, "pos": mi.transform * c, "dir": dir, "r": r, "mats": mats, "cen": c, "ext": ab.size}
