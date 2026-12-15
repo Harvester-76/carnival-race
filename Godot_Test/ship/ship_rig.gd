@@ -112,6 +112,11 @@ func _build_ship() -> void:
 				if sl != null: m.spot_lights[nm] = sl
 		if nm.begins_with("SM_Engine_"): _setup_engine(mi)
 	m.part_hp.clear()
+	var start_dmg: Dictionary = m.active_ship_profile.get("starting_damage", {})
+	for snm in start_dmg:                                                        # стартовый износ детали (например, у «Фреи» дымит правый верхний маневровый)
+		if m.parts.has(snm):
+			var hmx: float = m._part_hp_max(snm)
+			if hmx > 0.0: m.part_hp[snm] = hmx * clampf(float(start_dmg[snm]), 0.0, 1.0)
 	m.health_w0 = 0.0
 	for pn in m.parts: m.health_w0 += m.part_weight(String(pn))
 	_apply_lights()
@@ -126,9 +131,6 @@ func _build_ship() -> void:
 	if not bool(m.cfg.get("gfx_hull_detail", true)) and m.ship.has_node("SM_Hull_Body"):
 		_set_hull_mesh(m.ship.get_node("SM_Hull_Body") as MeshInstance3D, false)                 # «Графика»: упрощённый корпус (com уже посчитан)
 	m.interior_vis = bool(m.cfg.get("gfx_interior", true)); _apply_interior()
-	if m.ship_id == 1:                                                           # «Фрея»: два мотора дымят уже со старта
-		for nm2 in ["SM_Engine_Shunt_Bot_L", "SM_Engine_TakeOff_Back_L2"]:
-			if m.engines.has(nm2): m._spark_fx(m.ship, m.engines[nm2]["pos"], Vector3.UP, 0.0, 0.4, false)
 
 func _fix_materials(mi: MeshInstance3D, tex: Dictionary, sc: float = 1.0, is_player = false) -> void:
 	for i in mi.mesh.get_surface_count():
@@ -165,6 +167,8 @@ func _make_lens_halo(parent: Node3D, mi: MeshInstance3D, player: bool) -> MeshIn
 	hm.position = mi.transform * ((li["c"] as Vector3) + (li["dir"] as Vector3) * 0.35)
 	parent.add_child(hm)
 	hm.set_instance_shader_parameter("mctr", Vector3.ZERO); hm.set_instance_shader_parameter("big", 0.35 if player else 0.0)
+	hm.set_instance_shader_parameter("haxis", (mi.transform.basis * (li["dir"] as Vector3)).normalized())
+	hm.set_instance_shader_parameter("front_only", 1.0 if String(mi.name).begins_with("SM_Spotlight_Top") else 0.0)   # с тыла скрываем только ореолы прожекторов на крыше
 	return hm
 
 func _apply_lights() -> void:

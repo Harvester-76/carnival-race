@@ -65,6 +65,7 @@ var plan_box := Rect2()
 var plan_wing_l := Vector2()
 var plan_wing_r := Vector2()
 var plan_lift := {}                                                          # взлётные моторы: имя -> центр контура
+var plan_shunt := {}                                                         # маневровые моторы: имя -> центр контура (контуры целиком под крыльями — рисуем метки поверх)
 var marker_los := {}                                                         # номер бота -> [время проверки, виден]
 var markers: Array = []                                                      # подписи соперников этого кадра
 var horizon: Control
@@ -582,7 +583,7 @@ func _draw_horizon() -> void:                                                # �
 # ---------- 8. здоровье ----------
 func _plan_build() -> void:                                                  # схема «вид сверху» из настоящих мешей корабля: выпуклые оболочки проекции на XZ; контур остаётся контуром нашей модели
 	var sh: Node3D = main.ship
-	plan_ship_id = sh.get_instance_id(); plan_polys.clear(); plan_hull = PackedVector2Array(); plan_lift.clear()
+	plan_ship_id = sh.get_instance_id(); plan_polys.clear(); plan_hull = PackedVector2Array(); plan_lift.clear(); plan_shunt.clear()
 	var inv := sh.global_transform.affine_inverse()
 	var raw := {}
 	var lo := Vector2(1e12, 1e12); var hi := Vector2(-1e12, -1e12)
@@ -630,6 +631,11 @@ func _plan_build() -> void:                                                  # �
 			var cen := Vector2.ZERO
 			for q in (plan_polys[nm] as PackedVector2Array): cen += q
 			plan_lift[nm] = cen / float((plan_polys[nm] as PackedVector2Array).size())
+	for nm in plan_polys:
+		if String(nm).begins_with("SM_Engine_") and main.engines.has(nm) and String(main.engines[nm]["kind"]) == "shunt":
+			var cen2 := Vector2.ZERO
+			for q in (plan_polys[nm] as PackedVector2Array): cen2 += q
+			plan_shunt[nm] = cen2 / float((plan_polys[nm] as PackedVector2Array).size())
 
 func _alive(nm: String) -> bool:
 	if mock_id > 0 and (S.get("lost", []) as Array).has(nm): return false
@@ -679,6 +685,16 @@ func _draw_hp(c: Control) -> void:
 			var pl2 := poly.duplicate(); pl2.append(pl2[0]); c.draw_polyline(pl2, INK if eng else GOOD, 1.5 if eng else 2.0, true)
 		else:
 			_dashed(c, poly, DANGER, 2.0, 4.0, 3.0); _cross(c, poly)
+	for nm in plan_shunt:                                                       # маневровые: их проекции крошечные и спрятаны под крыльями, поэтому метки поверх схемы
+		var p: Vector2 = plan_shunt[nm]
+		if _alive(nm):
+			var sc := Color(GOOD, 0.95)
+			var sf: float = main.part_hp_frac(main.part_hp, nm)
+			if sf >= 0.0 and sf < 1.0: sc = sc.lerp(Color(DANGER, 0.95), 1.0 - sf)
+			c.draw_circle(p, 5.2, INK); c.draw_circle(p, 3.8, sc)
+		else:
+			for dd in [Vector2(5.5, 5.5), Vector2(5.5, -5.5)]:
+				c.draw_line(p - dd, p + dd, INK, 5.0, true); c.draw_line(p - dd, p + dd, DANGER, 2.5, true)
 	if belly:
 		for nm in plan_lift: if _alive(nm): c.draw_arc(plan_lift[nm], 9.0, 0, TAU, 20, zc, 2.0, true)
 	if zon and plan_hull.size() > 2:

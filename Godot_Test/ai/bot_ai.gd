@@ -402,9 +402,13 @@ func _step_bots(dt: float) -> void:
 		if m.frame % 30 == 0:                                                                     # дым повреждённых моторов: тот же конвейер и бюджеты
 			for nm3 in b["eng"]:
 				var key3: String = "b%d:%s" % [bi, nm3]
-				if not (b["parts"] as Dictionary).has(nm3): m._stop_damage_smoke(key3); continue
+				var kind3: String = String(b["eng"][nm3].get("kind", ""))
+				if not (b["parts"] as Dictionary).has(nm3):
+					if kind3 == "shunt" or kind3 == "nose": m._ensure_damage_smoke(key3, rb, (b["eng"][nm3]["pos"] as Vector3), false, 0.0)
+					else: m._stop_damage_smoke(key3)
+					continue
 				var fr3 = m.part_hp_frac(b.get("hp", {}) as Dictionary, nm3)
-				if fr3 >= 0.0 and fr3 < m.P("damage_smoke_frac"): m._ensure_damage_smoke(key3, rb, (b["eng"][nm3]["pos"] as Vector3), false, fr3)
+				if fr3 >= 0.0 and fr3 <= m.P("damage_smoke_frac"): m._ensure_damage_smoke(key3, rb, (b["eng"][nm3]["pos"] as Vector3), false, fr3)
 		# застрял или вылетел — вернуть на трассу
 		b["still"] = float(b["still"]) + dt if vel.length() < 25.0 else 0.0
 		if (float(b["still"]) > 3.0 and m.start_t <= 0.0) or q.x > 6000.0:

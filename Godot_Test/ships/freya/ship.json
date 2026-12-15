@@ -28,5 +28,9 @@
   "camera_shake_scale": 1,
   "slogan": "Мы же Команда, верно?! — КОМАНДА!",
   "desc": "Пятьдесят метров металлолома, доставшиеся Натану от деда: подёргивается и вздыхает, как старая ломовая лошадь, зато движок отлажен идеально.",
-  "menu_pic": "res://menu_v2/ship_1.png"
+  "menu_pic": "res://menu_v2/ship_1.png",
+  "starting_damage": {
+    "SM_Engine_Shunt_Top_R": 0.5,
+    "SM_Wing_Top_R": 0.5
+  }
 }

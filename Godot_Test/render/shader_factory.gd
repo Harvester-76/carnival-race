@@ -145,20 +145,25 @@ void fragment(){
 	m.marker_shader.code = """shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;
 instance uniform vec3 mctr = vec3(0.0);
+instance uniform vec3 haxis = vec3(0.0, 0.0, -1.0);                                 // направление «спереди» ореола в осях узла: с тыла ореол скрыт
 instance uniform float lit = 1.0;                                                   // огни включены
 instance uniform float big = 0.0;                                                   // 1 = корабль игрока: большой яркий ореол и вблизи
 uniform vec3 cold_c = vec3(0.95, 0.03, 0.07);
 uniform vec3 hot_c = vec3(1.0, 0.34, 0.12);
 uniform float on = 1.0;                                                            // включены ли огни (обычный параметр материала: у крыльев несколько шейдеров с instance-параметрами)
 uniform float gain = 1.0;                                                           // общий множитель яркости (у ореолов прожекторов очень мал)
+instance uniform float front_only = 0.0;                                         // 1 = показывать ореол только со стороны haxis (сзади не видно)
 varying float dist;
 varying vec3 cview;
 varying float rad;
+varying vec3 haxis_v;
 void vertex(){
+  haxis_v = (MODELVIEW_MATRIX * vec4(haxis, 0.0)).xyz;
   vec3 wc = (MODEL_MATRIX * vec4(mctr, 1.0)).xyz;
   dist = length(wc - CAMERA_POSITION_WORLD);
   float k = clamp(dist * 0.0055 / 0.9, 0.5, 12.0);
   k = mix(k, max(k, 9.0), big);
+  k *= 1.4;                                                                        // общий размер ореола; форма градиентов от этого множителя не зависит
   VERTEX = mctr + (VERTEX - mctr) * k;
   cview = (MODELVIEW_MATRIX * vec4(mctr, 1.0)).xyz;
   rad = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - cview);
@@ -167,13 +172,14 @@ void fragment(){
   // гладкий радиальный спад по расстоянию луча до центра: не зависит от полигонов шара
   vec3 dir = normalize(VERTEX);
   float d = length(cview - dot(cview, dir) * dir) / rad;
-  float e = 1.0 - smoothstep(0.0, 1.0, d);
-  float a = exp(-d * d * 1.2) * e * e;                                       // плавно к нулю с нулевой производной на краю шара
+  float x = d * 5.33;
+  float a = exp(-pow(x, 1.25)) * (1.0 - smoothstep(0.75, 1.0, d));          // тяжёлый хвост вместо гауссианы: ядро то же, шлейф тянется втрое дальше и гаснет плавно
   float far = smoothstep(100.0, 700.0, dist);
+  float front = mix(1.0, smoothstep(-0.05, 0.35, dot(normalize(haxis_v), normalize(-cview))), front_only);
   vec3 hot = hot_c;
   vec3 cold = cold_c;
-  vec3 hc = mix(cold, hot, pow(exp(-d * d * 45.0), 0.6));
-  ALBEDO = hc * a * mix(mix(0.55, 0.9, far), 1.0, big) * 2.0 * lit * on * gain;
+  vec3 hc = mix(cold, hot, pow(exp(-d * d * 180.0), 0.6));                           // 180 = 45×4: радиус горячего пятна вдвое меньше при том же профиле
+  ALBEDO = hc * a * mix(mix(0.55, 0.9, far), 1.0, big) * 2.0 * lit * on * gain * front;
   ALPHA = 1.0;
 }"""
 	m.marker_core_shader = Shader.new()
@@ -196,7 +202,7 @@ void fragment(){
   EMISSION = vec3(1.0, 0.93, 0.78) * lit * (3.0 + 4.0 * pow(nv, 2.0));
 }"""
 	m.lens_halo_mat = ShaderMaterial.new(); m.lens_halo_mat.shader = m.marker_shader
-	m.lens_halo_mat.set_shader_parameter("gain", 0.12); m.lens_halo_mat.set_shader_parameter("cold_c", Vector3(1.0, 0.80, 0.45)); m.lens_halo_mat.set_shader_parameter("hot_c", Vector3(1.0, 0.97, 0.88))
+	m.lens_halo_mat.set_shader_parameter("gain", 0.12); m.lens_halo_mat.set_shader_parameter("cold_c", Vector3(1.0, 0.80, 0.45)); m.lens_halo_mat.set_shader_parameter("hot_c", Vector3(1.0, 0.97, 0.88));
 	m.halo_shader = Shader.new()
 	m.halo_shader.code = """shader_type spatial;
 render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;

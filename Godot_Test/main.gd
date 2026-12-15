@@ -1241,9 +1241,14 @@ func _update_engines() -> void:
 	if frame % 30 == 0:                                                        # дым повреждённых моторов игрока: общий бюджет игрока (3 эмиттера)
 		for nm in engines:
 			var key: String = "p:" + nm
-			if not parts.has(nm): _stop_damage_smoke(key); continue
+			var ekind: String = String(engines[nm].get("kind", ""))
+			if not parts.has(nm):
+				if ekind == "shunt" or ekind == "nose":
+					_ensure_damage_smoke(key, ship, engines[nm]["pos"], true, 0.0)   # оторванный маневровый продолжает дымить из своего посадочного места
+				else: _stop_damage_smoke(key)
+				continue
 			var fr := part_hp_frac(part_hp, nm)
-			if fr >= 0.0 and fr < P("damage_smoke_frac"): _ensure_damage_smoke(key, ship, engines[nm]["pos"], true, fr)
+			if fr >= 0.0 and fr <= P("damage_smoke_frac"): _ensure_damage_smoke(key, ship, engines[nm]["pos"], true, fr)
 	for nm in engines:
 		var e = engines[nm]
 		if not parts.has(nm): continue

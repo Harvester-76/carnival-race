@@ -15,7 +15,8 @@ func _bot_impact(b: Dictionary, pos: Vector3, power: float) -> void:
 	_apply_impact_damage(b["hp"], b["parts"], local, power, func(nm: String, dir: Vector3): _bot_detach(b, nm, dir), func(nm: String): m._stop_damage_smoke("b%d:%s" % [m.bots.find(b), nm]))
 
 func _bot_detach(b: Dictionary, nm: String, dir: Vector3) -> void:
-	m._stop_damage_smoke("b%d:%s" % [m.bots.find(b), nm])
+	var man: bool = b.has("eng") and (b["eng"] as Dictionary).has(nm) and (String(b["eng"][nm].get("kind", "")) == "shunt" or String(b["eng"][nm].get("kind", "")) == "nose")
+	if not man: m._stop_damage_smoke("b%d:%s" % [m.bots.find(b), nm])
 	var bparts: Dictionary = b["parts"]
 	if not bparts.has(nm): return
 	var rb: RigidBody3D = b["rb"]
@@ -31,8 +32,10 @@ func _bot_detach(b: Dictionary, nm: String, dir: Vector3) -> void:
 	if is_eng:
 		m._dead_engine_look(mi)
 		var bp: Vector3 = (b["eng"][nm]["pos"] as Vector3) if b["eng"].has(nm) else Vector3.ZERO
-		var od = Vector3(bp.x, 0.0, bp.z).normalized() if Vector2(bp.x, bp.z).length() > 0.1 else Vector3.UP
-		m._spark_fx(rb, bp, od, 0.0, 0.35)                                                               # из бота, где был мотор
+		if not man:
+			var od = Vector3(bp.x, 0.0, bp.z).normalized() if Vector2(bp.x, bp.z).length() > 0.1 else Vector3.UP
+			m._spark_fx(rb, bp, od, 0.0, 0.35)                                                           # из бота, где был мотор
+		else: m._ensure_damage_smoke("b%d:%s" % [m.bots.find(b), nm], rb, bp, false, 0.0)
 	var d = RigidBody3D.new(); d.mass = 800.0 if nm.begins_with("SM_Engine") or nm.begins_with("SM_Wing") else 100.0
 	d.collision_layer = 2; d.collision_mask = 1 | 2; d.gravity_scale = 1.0 if m.gravity_on else 0.0
 	m.add_child(d)
@@ -73,8 +76,10 @@ func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 	if not m.parts.has(nm): return
 	if m.ship_sfx != null: m.ship_sfx.part_lost(nm)
 	m._log_event("DETACH " + nm)
+	var man: bool = m.engines.has(nm) and (String(m.engines[nm].get("kind", "")) == "shunt" or String(m.engines[nm].get("kind", "")) == "nose")
 	var mi: MeshInstance3D = m.parts[nm]; m.parts.erase(nm)
-	m._stop_damage_smoke("p:" + nm)
+	if not man: m._stop_damage_smoke("p:" + nm)                                  # у маневрового дым остаётся на посадочном месте и живёт по общим правилам дыма повреждений
+	else: m._ensure_damage_smoke("p:" + nm, m.ship, (m.engines[nm]["pos"] as Vector3), true, 0.0)
 	_lamp_lost(nm)
 	if nm.begins_with("SM_Wing_"):                      # вместе с верхним крылом отлетают его маневровый и верхний прожектор, с нижним — его маневровый
 		var tag = nm.substr(nm.length() - 2)
@@ -86,7 +91,7 @@ func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 		(m.engines[nm]["pivot"] as Node3D).visible = false
 		var en = m.engines[nm]
 		var ed: Vector3 = en["dir"] if (en["dir"] as Vector3).length() > 0.01 else Vector3.UP
-		fx_info = {"spos": en["pos"], "sdir": (mi.transform.basis * ed).normalized(), "cen": en["cen"], "ldir": ed.normalized(), "ext": en["ext"]}
+		fx_info = {"spos": en["pos"], "sdir": (mi.transform.basis * ed).normalized(), "cen": en["cen"], "ldir": ed.normalized(), "ext": en["ext"], "man": man}
 		m._dead_engine_look(mi)
 	var rb = RigidBody3D.new(); rb.mass = 800.0 if nm.begins_with("SM_Engine") or nm.begins_with("SM_Wing") else 100.0
 	rb.collision_layer = 2; rb.collision_mask = 1 | 2; rb.gravity_scale = 1.0 if m.gravity_on else 0.0
@@ -103,7 +108,8 @@ func _detach(nm: String, dir: Vector3 = Vector3.ZERO) -> void:
 	rb.angular_velocity = Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 3.0
 	_track_debris(rb, _is_small_part(nm))
 	if not fx_info.is_empty():
-		m._spark_fx(m.ship, fx_info["spos"], fx_info["sdir"], 0.0, 1.0)                                  # из корабля, где был мотор
+		if not bool(fx_info.get("man", false)):
+			m._spark_fx(m.ship, fx_info["spos"], fx_info["sdir"], 0.0, 1.0)                              # из корабля, где был мотор
 		var back: Vector3 = (fx_info["cen"] as Vector3) - (fx_info["ldir"] as Vector3) * ((fx_info["ext"] as Vector3).dot((fx_info["ldir"] as Vector3).abs()) * 0.5)
 		m._spark_fx(rb, back, -(fx_info["ldir"] as Vector3), 10.0, 0.8)                                  # из тыльной стороны оторвавшегося мотора
 	await m.get_tree().create_timer(0.8).timeout
