@@ -648,59 +648,46 @@ func _draw_about() -> void:
 	_txt_sh(f_title, Vector2(120 + mw + 48, 60 + 40), "ОБ ИГРЕ", 64, ICE, 4.0)
 	draw_dashed_line(Vector2(120, 60 + 86), Vector2(1480, 60 + 86), Color("24335E"), 2.0, 8.0)
 
-	# Верхняя зона: название и краткое описание на всю ширину, без конкуренции с карточками.
+	# Название и краткое описание занимают общую ширину экрана.
 	_txt_sh(f_title, Vector2(120, 176 + 24), "Карнавальская Гонка", 44, ORANGE, 4.0)
 	_txt(f_t6, Vector2(120, 232 + 14), String(card.get("version", "")), 24, STEEL)
-	_para(f_t6, Vector2(120, 278), String(card.get("about", "")), 23, ICE, 1360.0, 29.0)
+	_para(f_t6, Vector2(120, 270), String(card.get("about", "")), 22, ICE, 1360.0, 27.0)
 
-	_txt(f_t8, Vector2(120, 382), "АВТОРСТВО И ТВОРЧЕСКИЙ ВКЛАД", 21, STEEL)
-	draw_line(Vector2(120, 414), Vector2(1480, 414), Color(STEEL.r, STEEL.g, STEEL.b, 0.3), 2.0)
+	_txt(f_t8, Vector2(120, 364), "АВТОРСТВО И ТВОРЧЕСКИЙ ВКЛАД", 21, STEEL)
+	draw_line(Vector2(120, 392), Vector2(1480, 392), Color(STEEL.r, STEEL.g, STEEL.b, 0.3), 2.0)
 
-	# Карточки располагаются сеткой: две колонки и широкая нижняя карточка.
-	var card_rects := [
-		Rect2(94, 430, 690, 96), Rect2(816, 430, 690, 96),
-		Rect2(94, 538, 690, 96), Rect2(816, 538, 690, 96),
-		Rect2(94, 646, 1412, 96)
-	]
-	for i in mini(items.size(), card_rects.size()):
+	# Единая вертикальная сетка сохраняет соответствие стрелок и порядка выбора.
+	for i in mini(items.size(), 5):
 		var it: Dictionary = items[i]
-		var r: Rect2 = card_rects[i]
+		var y := 404.0 + i * 66.0
+		var r := Rect2(94, y, 1412, 58)
 		var on := i == sel
-		_box(r, Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.15) if on else Color(0.012, 0.024, 0.063, 0.54), ORANGE if on else Color(STEEL.r, STEEL.g, STEEL.b, 0.22), 3 if on else 1, 9)
-		if on: _tri(Vector2(r.position.x + 22, r.position.y + 24), 15, 1, ORANGE)
-		var tx := r.position.x + 42
-		_txt(f_t7, Vector2(tx, r.position.y + 22), String(it.get("role", "")), 17, STEEL)
-		_txt(f_t8, Vector2(tx, r.position.y + 49), String(it.get("name", "")), 26, ICE)
-		var desc_w := r.size.x - 64.0
-		if bool(it.get("links", false)): desc_w -= 250.0
-		elif String(it.get("tg", "")) != "" or String(it.get("vk", "")) != "" or String(it.get("gh", "")) != "": desc_w -= 150.0
-		var desc := String(it.get("d", ""))
-		var desc_lines := _wrap(f_t4, desc, 16, desc_w)
-		var dy := r.position.y + 72
-		for j in mini(2, desc_lines.size()):
-			_txt(f_t4, Vector2(tx, dy + 8), desc_lines[j], 16, Color(SOFT.r, SOFT.g, SOFT.b, 0.95))
-			dy += 18.0
-		# Небольшие маркеры ссылок справа; реальные переходы остаются на A.
-		var bx := r.end.x - 18.0
+		_box(r, Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.15) if on else Color(0.012, 0.024, 0.063, 0.54), ORANGE if on else Color(STEEL.r, STEEL.g, STEEL.b, 0.22), 3 if on else 1, 8)
+		if on: _tri(Vector2(116, y + 18), 14, 1, ORANGE)
+		_txt(f_t7, Vector2(142, y + 17), String(it.get("role", "")), 16, STEEL)
+		_txt(f_t8, Vector2(430, y + 18), String(it.get("name", "")), 25, ICE)
+		_txt(f_t4, Vector2(430, y + 43), String(it.get("d", "")), 15, Color(SOFT.r, SOFT.g, SOFT.b, 0.96))
+		# Плашки обозначают доступные ссылки; открытие выполняется кнопкой A.
+		var bx := r.end.x - 16.0
 		if bool(it.get("links", false)):
 			for lk in [["SoundCloud", Color("FF5500")], ["VK", Color("0077FF")]]:
-				var lw := f_t7.get_string_size(lk[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 44.0
+				var lw := f_t7.get_string_size(lk[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22.0
 				bx -= lw
-				_box(Rect2(bx, r.position.y + 12, lw, 30), lk[1], Color(0, 0, 0, 0), 0, 7)
-				_txt(f_t7, Vector2(bx + 8, r.position.y + 27), lk[0], 16, Color.WHITE)
-				bx -= 8.0
+				_box(Rect2(bx, y + 7, lw, 26), lk[1], Color(0, 0, 0, 0), 0, 6)
+				_txt(f_t7, Vector2(bx + 8, y + 20), lk[0], 15, Color.WHITE)
+				bx -= 7.0
 		elif String(it.get("tg", "")) != "":
-			var vw := f_t7.get_string_size("Telegram", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22.0
-			bx -= vw; _box(Rect2(bx, r.position.y + 12, vw, 30), Color("27A7E7"), Color(0, 0, 0, 0), 0, 7)
-			_txt(f_t7, Vector2(bx + 10, r.position.y + 27), "Telegram", 16, Color.WHITE)
+			var vw := f_t7.get_string_size("Telegram", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
+			bx -= vw; _box(Rect2(bx, y + 7, vw, 26), Color("27A7E7"), Color(0, 0, 0, 0), 0, 6)
+			_txt(f_t7, Vector2(bx + 9, y + 20), "Telegram", 15, Color.WHITE)
 		elif String(it.get("vk", "")) != "":
-			var vw := f_t7.get_string_size("VK", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22.0
-			bx -= vw; _box(Rect2(bx, r.position.y + 12, vw, 30), Color("0077FF"), Color(0, 0, 0, 0), 0, 7)
-			_txt(f_t7, Vector2(bx + 10, r.position.y + 27), "VK", 16, Color.WHITE)
+			var vw := f_t7.get_string_size("VK", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
+			bx -= vw; _box(Rect2(bx, y + 7, vw, 26), Color("0077FF"), Color(0, 0, 0, 0), 0, 6)
+			_txt(f_t7, Vector2(bx + 9, y + 20), "VK", 15, Color.WHITE)
 		elif String(it.get("gh", "")) != "":
-			var gw := f_t7.get_string_size("GitHub", HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x + 22.0
-			bx -= gw; _box(Rect2(bx, r.position.y + 12, gw, 30), Color("24292F"), Color(0, 0, 0, 0), 0, 7)
-			_txt(f_t7, Vector2(bx + 10, r.position.y + 27), "GitHub", 16, Color.WHITE)
+			var gw := f_t7.get_string_size("GitHub", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
+			bx -= gw; _box(Rect2(bx, y + 7, gw, 26), Color("24292F"), Color(0, 0, 0, 0), 0, 6)
+			_txt(f_t7, Vector2(bx + 9, y + 20), "GitHub", 15, Color.WHITE)
 	_hint_bar(1480.0, 756.0, hint)
 
 func _draw_project() -> void:                                                # «Об игре › О проекте»: слева разделы, справа текст выбранного
