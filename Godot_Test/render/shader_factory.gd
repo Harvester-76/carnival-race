@@ -338,11 +338,29 @@ void fragment(){
 	m.core_lod_shader = Shader.new()                                             # ядро мотора: относительное положение вершины и ось — в вершинах (CUSTOM0, CUSTOM1)
 	m.core_lod_shader.code = m.core_shader.code.replace("instance uniform vec3 ctr = vec3(0.0);\ninstance uniform vec3 axis = vec3(0.0, 0.0, 1.0);\ninstance uniform float rad = 0.0;\nvarying vec3 lp;\nvoid vertex(){ lp = VERTEX; }", "varying vec3 lp; varying vec3 ctr; varying vec3 axis; varying float rad;\nvoid vertex(){ lp = VERTEX; ctr = CUSTOM0.xyz; axis = CUSTOM1.xyz; rad = CUSTOM1.w; }")
 	if m.core_lod_shader.code == m.core_shader.code or m.marker_lod_shader.code == m.marker_shader.code: push_error("LOD: не собрались шейдеры дальней модели — изменился текст исходных шейдеров")
-	m.glow_static_shader = Shader.new(); m.glow_static_shader.code = m.glow_shader.code.replace("TIME", "0.0")                        # «Графика»: анимация моторов выключена — та же картинка без мерцания и «углей»
-	m.core_static_shader = Shader.new(); m.core_static_shader.code = m.core_shader.code.replace("TIME", "0.0")
-	m.blade_static_shader = Shader.new(); m.blade_static_shader.code = m.blade_shader.code.replace("TIME", "0.0")
-	m.flame_static_shader = Shader.new(); m.flame_static_shader.code = m.flame_shader.code.replace("TIME", "0.0")
+	m.glow_static_shader = Shader.new(); m.glow_static_shader.code = m.glow_shader.code                                          # мерцание диска остаётся и без анимации моторов
+	m.core_static_shader = Shader.new(); m.core_static_shader.code = m.core_shader.code.replace("TIME", "0.0")                  # без анимации ядра («углей»)
+	m.blade_static_shader = Shader.new(); m.blade_static_shader.code = m.blade_shader.code                                      # мерцание света на лопастях тоже остаётся
+	m.flame_static_shader = Shader.new()
+	m.flame_static_shader.code = """shader_type spatial;                         // без анимации моторов: прежний простой конус без текстур и деформации
+render_mode blend_add, unshaded, cull_disabled, depth_draw_never;
+uniform float power = 0.0;
+uniform float run = 1.0;
+uniform vec3 col_core = vec3(0.85, 0.95, 1.0);
+uniform vec3 col_edge = vec3(0.1, 0.35, 1.0);
+uniform float fast = 0.0;
+varying float t;
+void vertex(){ t = VERTEX.y + 0.5; }
+void fragment(){
+  float f = 0.8;
+  f = mix(f, 0.55 + 0.45 * sin(-t * 70.0), fast * 0.6);
+  float edge = pow(clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.2);
+  vec3 c = mix(col_edge, col_core, (1.0 - t) * edge);
+  float flick = 0.93 + 0.07 * sin(TIME * (28.0 + fast * 24.0));
+  ALBEDO = c * (1.5 + power * 3.0) * flick * run;
+  ALPHA = clamp(pow(1.0 - t, 1.4) * edge * f * clamp(power * 2.5, 0.0, 1.0), 0.0, 1.0) * flick * run;
+}"""
 	m.core_lod_static_shader = Shader.new(); m.core_lod_static_shader.code = m.core_lod_shader.code.replace("TIME", "0.0")
-	for sv in [[m.glow_static_shader, m.glow_shader], [m.core_static_shader, m.core_shader], [m.blade_static_shader, m.blade_shader], [m.flame_static_shader, m.flame_shader], [m.core_lod_static_shader, m.core_lod_shader]]:
+	for sv in [[m.core_static_shader, m.core_shader], [m.flame_static_shader, m.flame_shader], [m.core_lod_static_shader, m.core_lod_shader]]:
 		if (sv[0] as Shader).code == (sv[1] as Shader).code: push_error("GFX: статичный вариант мотора не собрался — изменился текст исходного шейдера")
 
