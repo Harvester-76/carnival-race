@@ -1476,6 +1476,7 @@ func _process(dt: float) -> void:
 				if absf(ld[ax]) > 0.001: tt = minf(tt, ex[ax] / absf(ld[ax]))
 			hp = ship.to_global(hull_aabb.get_center() + ld * tt * 0.9)
 		_on_impact(hp, (prev_speed - sp) * 1.2, dv)
+		_ai().on_player_crash((prev_speed - sp) * 1.2)                       # после жёсткого удара один из ботов сзади обязан обогнать
 	prev_speed = sp; prev_vel = ship.linear_velocity
 	if live and Input.is_action_just_pressed("cam"): cam_mode = (cam_mode + 1) % CAM_MODES.size()
 	if live and Input.is_action_just_pressed("scheme"): scheme = 1 - scheme

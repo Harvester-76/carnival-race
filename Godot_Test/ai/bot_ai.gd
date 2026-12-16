@@ -241,6 +241,8 @@ func _step_bots(dt: float) -> void:
 		var lk = _bot_launch(b, bi)                                           # «втопить на старте»: первые секунды часть ботов жмёт на полную
 		if lk > 0.0: vdes = lerpf(vdes, maxf(vdes, m._max_speed_limit() * 0.9), lk)
 		vdes = minf(vdes * _rubber(b), m._max_speed_limit() * 0.97)                  # подстройка: игрок оторвался — боты быстрее, игрок отстал — медленнее
+		var ovf: float = _overtake_floor(b)
+		if ovf > 0.0: vdes = maxf(vdes, ovf)                                 # гарантированный обгон после жёсткого удара игрока
 		var cutb: Dictionary = m.branches[pth - 1] if (pth > 0 and pth <= m.branches.size()) else {}
 		var needle_d = 1e9
 		if not cutb.is_empty() and float(cutb["needle_s"]) > 0.0:
@@ -443,6 +445,28 @@ func _bot_launch(b: Dictionary, bi: int) -> float:                         # г�
 	if not b.has("launch"): b["launch"] = lerpf(m.P("bot_launch_min"), 1.0, clampf(0.35 * (1.0 - float(bi) / float(maxi(1, m.N_BOTS - 1))) + 0.65 * m._hash2(bi, 7, 3), 0.0, 1.0))
 	return float(b["launch"]) * (1.0 - smoothstep(0.6 * tl, tl, m.bot_run_t))
 
+func _overtake_floor(b: Dictionary) -> float:                              # нижняя граница скорости бота с активным «гарантированным обгоном»; 0 = нет
+	if float(b.get("overtake_until", 0.0)) < float(Time.get_ticks_msec()): return 0.0
+	if m.p_fin or m.p_dsq or not m.racing: return 0.0
+	if float(b["prog"]) > m.p_prog: return 0.0                             # обгон состоялся: буст больше не нужен
+	var vpl = maxf(m.ship.linear_velocity.length(), 500.0)
+	return vpl * m.P("crash_overtake_gain")
+
+func on_player_crash(power: float) -> void:                                # жёсткий удар игрока: ближайший сзади бот на том же пути обязан обогнать
+	if not _bots_adapt_ok() or not m.racing or m.p_fin or m.p_dsq: return
+	if power < m.P("crash_overtake_power"): return
+	var ppath := int(m._tq3(m.ship.global_position.x, m.ship.global_position.z).z)
+	var best: Dictionary = {}; var best_prog: float = -1e18
+	for b in m.bots:
+		if bool(b.get("fin", false)) or bool(b.get("dnf", false)): continue
+		var gap: float = m.p_prog - float(b["prog"])
+		if gap <= 0.0: continue                                            # бот впереди — не кандидат
+		if int(b.get("path", 0)) != ppath: continue                        # тот же маршрут (вне развилок у всех путь 0)
+		if float(b["prog"]) > best_prog: best_prog = float(b["prog"]); best = b
+	if best.is_empty(): return
+	best["overtake_until"] = float(Time.get_ticks_msec()) + m.P("crash_overtake_t") * 1000.0
+	m._log_event("OVERTAKE_DOG %s power=%d" % [String(best.get("name", "")), int(power)])
+
 func _bot_virtual(b: Dictionary, dt: float, pth: int) -> void:
 	var rb: RigidBody3D = b["rb"]; var gn: Dictionary = b["g"]
 	var cut = pth > 0 and pth <= m.branches.size()
@@ -451,6 +475,8 @@ func _bot_virtual(b: Dictionary, dt: float, pth: int) -> void:
 	if _bots_adapt_ok() and m.racing and not m.p_fin and not m.p_dsq:                  # игрок оторвался дальше rubber_t секунд: бот едет почти с его скоростью, отрыв больше не растёт
 		var vpl = maxf(m.ship.linear_velocity.length(), 500.0)
 		if (m.p_prog - float(b["prog"])) > vpl * m.P("rubber_t"): v = maxf(v, vpl * m.P("rubber_floor"))
+	var ovf2: float = _overtake_floor(b)
+	if ovf2 > 0.0: v = maxf(v, ovf2)                                     # гарантированный обгон после жёсткого удара игрока
 	b["v_virt"] = v
 	var vs = float(b["vs"]) + v * dt / maxf(sc, 0.3)
 	b["vs"] = vs
