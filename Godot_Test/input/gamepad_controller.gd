@@ -87,9 +87,14 @@ func poll(_dt: float, ctx: Dictionary) -> Dictionary:
 	var ly := _axis_inv(Input.get_joy_axis(d, JOY_AXIS_LEFT_Y), 1, cfg)
 	var rx := _axis_inv(Input.get_joy_axis(d, JOY_AXIS_RIGHT_X), 2, cfg)
 	var ry := _axis_inv(Input.get_joy_axis(d, JOY_AXIS_RIGHT_Y), 3, cfg)
+	var dead := float(cfg.get("deadzone", 0.12))
+	var lx_raw := _dzf(Input.get_joy_axis(d, JOY_AXIS_LEFT_X), dead)             # схема 2: прямое направление сопел без старых инверсий осей
+	var ly_raw := _dzf(Input.get_joy_axis(d, JOY_AXIS_LEFT_Y), dead)
+	var rx_raw := _dzf(Input.get_joy_axis(d, JOY_AXIS_RIGHT_X), dead)
+	var ry_raw := _dzf(Input.get_joy_axis(d, JOY_AXIS_RIGHT_Y), dead)
 	var lb := Input.is_joy_button_pressed(d, JOY_BUTTON_LEFT_SHOULDER)
 	var rb := Input.is_joy_button_pressed(d, JOY_BUTTON_RIGHT_SHOULDER)
-	if String(ctx.get("cam_name", "")) == "cockpit":
+	if String(ctx.get("cam_name", "")) == "cockpit" and scheme == 0:           # в схеме 2 (Киборг) правый стик и в кабине управляет правым бортом, а не камерой
 		sn["look"] = Vector2(rx, ry).limit_length(1.0); rx = 0.0; ry = 0.0
 	sn["thr_axis"] = clampf(float(A.get("thr", 0.0)) + float(B.get("thr", 0.0)), 0.0, 1.0)
 	sn["boost_axis"] = clampf(float(A.get("boost", 0.0)) + float(B.get("boost", 0.0)), 0.0, 1.0)
@@ -103,10 +108,10 @@ func poll(_dt: float, ctx: Dictionary) -> Dictionary:
 		var tv := Vector3(rx, 0.0, ry)
 		sn["tr_extra"] = tv.normalized() * tune.effort("shunt", tv.length())
 	else:                                                                   # схема 2: два джойстика
-		var lv := Vector2(lx, ly)
-		var rv2 := Vector2(rx, ry)
-		sn["shl_extra"] = Vector3(0.0, lv.x, lv.y).normalized() * tune.effort("shunt", lv.length())
-		sn["shr_extra"] = Vector3(0.0, rv2.x, rv2.y).normalized() * tune.effort("shunt", rv2.length())
+		var lv := Vector2(lx_raw, ly_raw)
+		var rv2 := Vector2(rx_raw, ry_raw)
+		sn["shl_extra"] = Vector3(-lv.x, lv.y, 0.0).normalized() * tune.effort("shunt", lv.length())      # влево-вправо — вбок, вверх-вниз — по вертикали
+		sn["shr_extra"] = Vector3(-rv2.x, rv2.y, 0.0).normalized() * tune.effort("shunt", rv2.length())
 		sn["lift_extra"] = (1.0 if rb else 0.0) - (1.0 if lb else 0.0)
 	sn["has_scheme"] = true
 	return sn
