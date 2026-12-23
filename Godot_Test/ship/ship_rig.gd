@@ -148,6 +148,11 @@ func _fix_materials(mi: MeshInstance3D, tex: Dictionary, sc: float = 1.0, is_pla
 			var gm = ShaderMaterial.new(); gm.shader = m.marker_shader; mi.set_surface_override_material(i, gm); m._marker_instance_params(mi, i, is_player)
 			if is_player: m.lamp_mats.append([gm, "on"])
 			continue
+		if mat.resource_name == "MAT_Engines" and String(mi.name) == "SM_Hull_Body":   # внутренняя часть у двигателей: ровная и темнее
+			var em = StandardMaterial3D.new()
+			em.albedo_color = Color(0.055, 0.05, 0.045); em.metallic = 0.55; em.roughness = 0.72; em.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.set_surface_override_material(i, em)
+			continue
 		if mat.resource_name == "Material":                       # обшивка: свои текстуры + шестигранники по формуле
 			var sm = ShaderMaterial.new(); sm.shader = m.hull_shader
 			var bt: Dictionary = tex.get("bite", {})
