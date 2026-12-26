@@ -250,7 +250,7 @@ const KEYBIND := [
 	["sh_fwd", "Маневровые: вперёд", KEY_I], ["sh_back", "Маневровые: назад", KEY_K], ["sh_left", "Маневровые: влево", KEY_J], ["sh_right", "Маневровые: вправо", KEY_L],
 	["boost", "Усиление маневровых", KEY_SHIFT],
 	["look_left", "Взгляд влево (из кабины)", KEY_N], ["look_right", "Взгляд вправо (из кабины)", KEY_M], ["look_up", "Взгляд вверх (из кабины)", KEY_B], ["look_down", "Взгляд вниз (из кабины)", KEY_COMMA],
-	["cam", "Камера", KEY_V], ["assist", "Стабилизация вращения", KEY_T], ["grav", "Гравитация", KEY_G], ["motors", "Моторы: вкл/выкл", KEY_S], ["interior", "Интерьер", KEY_H], ["lights", "Прожекторы и габариты", KEY_P],
+	["cam", "Камера", KEY_V], ["assist", "Стабилизация вращения", KEY_T], ["grav", "Гравитация", KEY_G], ["motors", "Моторы: вкл/выкл", KEY_O], ["interior", "Интерьер", KEY_H], ["lights", "Прожекторы и габариты", KEY_P],
 	["detach", "Оторвать деталь", KEY_X], ["boom", "Оторвать всё", KEY_Z], ["reset", "Сброс на старт", KEY_R], ["unstick", "Вернуть на трассу (+20 с)", KEY_Y]]
 var keys: Dictionary:
 	get:

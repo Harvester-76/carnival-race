@@ -22,6 +22,7 @@ func load_config(cf) -> void:
 	if cf != null:
 		for kb in bindings:
 			var kc := int(cf.get_value("keys", kb[0], keys[kb[0]]))
+			if kb[0] == "motors" and kc == int(KEY_S): kc = int(keys[kb[0]])             # миграция: старый дефолт «Моторы» на S перенесён на O
 			if OS.get_keycode_string(kc as Key) != "" and kc > 0: keys[kb[0]] = kc          # битые значения в файле игнорируются
 
 func save_config(cf) -> void:
