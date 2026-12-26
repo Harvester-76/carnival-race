@@ -85,7 +85,8 @@ var look_in := Vector2.ZERO                 # правый стик геймпа
 var look_cur := Vector2.ZERO                # текущий поворот головы: x — влево/вправо, y — вверх/вниз (рад)
 var gravity_on := true
 var assist := true
-var scheme := 0              # 0 = один джойстик маневровых + гироскоп, 1 = два джойстика (левое/правое крыло), физика без гироскопа
+var scheme := 0              # активная схема: 0 = один джойстик маневровых + гироскоп, 1 = два джойстика (левое/правое крыло), физика без гироскопа
+var scheme_choice := 0       # выбранная игроком схема для сохранения в конфиг (на «Киборге» активна схема 2, но выбор пользователя не теряется)
 var hud: Label
 var ui: CanvasLayer
 var music: Node
@@ -476,7 +477,7 @@ func _ready() -> void:
 	for a in ua:
 		if a.begins_with("cam="): cam_mode = int(a.substr(4))
 		if a.begins_with("max_speed_override="): diagnostic_max_speed_override = maxf(float(a.substr(19)), 0.0)
-		if a.begins_with("scheme="): scheme = int(a.substr(7))
+		if a.begins_with("scheme="): scheme = int(a.substr(7)); scheme_choice = scheme
 		if a.begins_with("level="): cfg["level"] = int(a.substr(6))
 		if a.begins_with("ship="): cfg["ship"] = int(a.substr(5))
 		if a.begins_with("track="): track_seed = int(a.substr(6)); explicit_track = true
@@ -870,6 +871,7 @@ func _load_cfg() -> void:
 	if not cf.has_section_key("controls", "track_id"): cfg["track_id"] = ""
 	cfg["track_source"] = "Static" if String(cfg.get("track_mode", "STATIC")) == "STATIC" else "Generated"
 	scheme = int(cf.get_value("controls", "scheme", scheme))
+	scheme_choice = scheme
 	cam_mode = clampi(int(cfg["cam_view"]), 0, CAM_MODES.size() - 1)
 	
 	var stored := String(cf.get_value("controls", "sig", ""))
@@ -934,7 +936,7 @@ func _save_cfg() -> void:
 	cfg["track_mode"] = "STATIC" if String(cfg.get("track_mode", "STATIC")) == "STATIC" else "GENERATED"
 	cfg["track_source"] = "Static" if cfg["track_mode"] == "STATIC" else "Generated"
 	for k in cfg: cf.set_value("controls", k, cfg[k])
-	cf.set_value("controls", "scheme", scheme)
+	cf.set_value("controls", "scheme", scheme_choice)
 	var sig := _progress_sig(); cf.set_value("controls", "sig", sig)
 	var sf := FileAccess.open(C.SIG_PATH, FileAccess.WRITE)
 	if sf != null: sf.store_string(sig)
@@ -946,7 +948,7 @@ func _menu_text() -> String:
 	for i in C.MENU_ITEMS.size():
 		var key: String = C.MENU_ITEMS[i][0]
 		var val := ""
-		if key == "scheme": val = "схема %d" % (scheme + 1)
+		if key == "scheme": val = "схема %d" % (scheme_choice + 1)
 		elif key == "level": val = LEVEL_NAMES[_lvl()]
 		elif key == "deadzone": val = "%.2f" % cfg[key]
 		elif key == "tech": val = "F6"
@@ -957,8 +959,12 @@ func _menu_text() -> String:
 
 func _menu_step(dir: int) -> void:
 	var key: String = C.MENU_ITEMS[menu_i][0]
-	if key == "scheme": scheme = 1 - scheme
-	elif key == "level": cfg[key] = posmod(int(cfg[key]) + dir, 5)
+	if key == "scheme":
+		scheme_choice = 1 - scheme_choice
+		if _lvl() != 4: scheme = scheme_choice
+	elif key == "level":
+		cfg[key] = posmod(int(cfg[key]) + dir, 5)
+		if int(cfg[key]) != 4: scheme = scheme_choice
 	elif key == "deadzone":
 		var i := C.DEADZONES.find(cfg[key]); if i < 0: i = 2
 		cfg[key] = C.DEADZONES[clampi(i + dir, 0, C.DEADZONES.size() - 1)]
@@ -1048,9 +1054,10 @@ func _physics_process(dt: float) -> void:
 	var lv := _lvl()
 	if (p_fin or p_dsq) and lv == 4: lv = 3                                             # после финиша автопилот работает как у Ветерана: тормозит и держит высоту
 	if prev_lvl < 0: prev_lvl = lv
-	if lv != 4 and prev_lvl == 4: scheme = 0; assist = true; _save_cfg()     # ушли с Киборга: вернуть схему 1 и стабилизацию
+	if lv != 4 and prev_lvl == 4: assist = true                             # ушли с Киборга: вернуть стабилизацию
 	prev_lvl = lv
 	if lv == 4: scheme = 1; assist = false                                  # Киборг: схема 2, никаких стабилизаций
+	else: scheme = scheme_choice                                          # остальные уровни: выбранная игроком схема (выбор на Киборге не затирается)
 	if p_fin or p_dsq: _finish_brake(ship, m); ship.angular_velocity *= 0.985
 	var sl: Array = C.LEVEL_SLIP[lv]
 	if float(sl[0]) > 0.0 or float(sl[1]) > 0.0:                          # гашение скорости поперёк носа: вбок и вверх-вниз по осям корабля, сильнее при тяге главных
@@ -1152,6 +1159,14 @@ func _physics_process(dt: float) -> void:
 			if i == 2 and lvl_done: continue
 			if absf(gy[i]) < 0.02: av[i] = move_toward(av[i], 0.0, float(ad[i]) * dt)
 	elif stab_on and Vector2(ctrl["shl"].y, ctrl["shr"].y).length() < 0.05: av = av.move_toward(Vector3.ZERO, P("assist_damp") * dt)
+	if not stab_on:                                              # стабилизация выключена (Киборг): вращение гасит только атмосфера, с высотой всё слабее и выше порога — никак
+		var air_y := ship.global_position.y
+		var air_top: float = P("air_spin_top")
+		if air_top > 0.0 and air_y < air_top:
+			var rho: float = float(CARNIVAL_ATMOSPHERE.sample(air_y)["density_kg_m3"])
+			var rho0: float = float(CARNIVAL_ATMOSPHERE.sample(0.0)["density_kg_m3"])
+			var air_k: float = clampf(1.0 - air_y / air_top, 0.0, 1.0) * rho / maxf(rho0, 0.0001)
+			av = av.move_toward(Vector3.ZERO, P("air_spin_damp") * air_k * dt)
 	if av.length() > P("max_spin"): av = av.normalized() * P("max_spin")
 	ship.angular_velocity = bs * av
 	log_engine_force_local = ship.global_transform.basis.inverse() * log_engine_force_world
@@ -1492,7 +1507,7 @@ func _process(dt: float) -> void:
 		_ai().on_player_crash((prev_speed - sp) * 1.2)                       # после жёсткого удара один из ботов сзади обязан обогнать
 	prev_speed = sp; prev_vel = ship.linear_velocity
 	if live and Input.is_action_just_pressed("cam"): cam_mode = (cam_mode + 1) % CAM_MODES.size()
-	if live and Input.is_action_just_pressed("scheme"): scheme = 1 - scheme
+	if live and Input.is_action_just_pressed("scheme") and _lvl() != 4: scheme_choice = 1 - scheme_choice; scheme = scheme_choice
 	if live and Input.is_action_just_pressed("help"): help.visible = not help.visible; hud.visible = help.visible
 	if live and Input.is_action_just_pressed("mark"): _log_event("MARK")
 	if live and Input.is_action_just_pressed("grav"):

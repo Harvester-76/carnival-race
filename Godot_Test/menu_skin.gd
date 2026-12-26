@@ -55,6 +55,8 @@ var flip_n := 0                        # карточка сложности: н
 var flip_t0 := -10.0
 var flip_prev := {}
 var flip_last := {}
+var _vsize := Vector2(1600.0, 900.0)   # реальный логический размер вьюпорта (при stretch aspect=expand он шире/выше 1600×900)
+var _off := Vector2.ZERO               # сдвиг вёрстки 1600×900 в центр реального вьюпорта
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,6 +73,19 @@ func _process(_dt: float) -> void:
 	if visible: t_anim = Time.get_ticks_msec() / 1000.0; queue_redraw()                   # реальное время: в меню Engine.time_scale = 0
 
 # ---------- примитивы ----------
+func _sync_layout() -> void:
+	var vp := size
+	if vp.x < 1.0 or vp.y < 1.0: vp = get_viewport_rect().size
+	_vsize = Vector2(maxf(vp.x, 1600.0), maxf(vp.y, 900.0))
+	_off = Vector2((_vsize.x - 1600.0) * 0.5, (_vsize.y - 900.0) * 0.5)
+
+func _full() -> Rect2:                 # весь вьюпорт в координатах вёрстки 1600×900 (с учётом её сдвига в центр)
+	return Rect2(-_off, _vsize)
+
+func design_offset() -> Vector2:
+	_sync_layout()
+	return _off
+
 func _txt(font: Font, pos: Vector2, s: String, size: int, col: Color, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
 	var asc := font.get_ascent(size); var desc := font.get_descent(size)
 	draw_string(font, Vector2(pos.x, pos.y + (asc - desc) * 0.5), s, align, w, size, col)
@@ -136,19 +151,21 @@ func _diamond(c: Vector2, r: float, fill: Color, border: Color) -> void:
 	pts.append(pts[0]); draw_polyline(pts, border, 3.0)
 
 func _frame() -> void:
-	draw_rect(Rect2(24, 24, 1552, 852), Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
+	var f := _full().grow(-24.0)
+	draw_rect(f, Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
 	var d := Color(STEEL.r, STEEL.g, STEEL.b, 0.22)
-	var r := Rect2(32, 32, 1536, 836)
+	var r := _full().grow(-32.0)
 	draw_dashed_line(r.position, Vector2(r.end.x, r.position.y), d, 1.0, 6.0); draw_dashed_line(Vector2(r.end.x, r.position.y), r.end, d, 1.0, 6.0)
 	draw_dashed_line(r.end, Vector2(r.position.x, r.end.y), d, 1.0, 6.0); draw_dashed_line(Vector2(r.position.x, r.end.y), r.position, d, 1.0, 6.0)
-	_star(Vector2(58, 50), 11, STEEL); _star(Vector2(1542, 850), 11, STEEL)
+	_star(f.position + Vector2(34, 26), 11, STEEL); _star(f.end - Vector2(34, 26), 11, STEEL)
 
 func _bg_img(key: String, cover_pos := 0.5, mod := Color.WHITE) -> void:
 	var t: Texture2D = tex.get(BG_FILES.get(key, "bar"))
 	if t == null: return
-	var ts := t.get_size(); var sc := maxf(1600.0 / ts.x, 900.0 / ts.y)
+	var r := _full()
+	var ts := t.get_size(); var sc := maxf(r.size.x / ts.x, r.size.y / ts.y)
 	var sz := ts * sc
-	draw_texture_rect(t, Rect2(Vector2((1600.0 - sz.x) * cover_pos, (900.0 - sz.y) * 0.5), sz), false, mod)
+	draw_texture_rect(t, Rect2(r.position + Vector2((r.size.x - sz.x) * cover_pos, (r.size.y - sz.y) * 0.5), sz), false, mod)
 
 # ---------- строка пункта ----------
 func _row(r: Rect2, it: Dictionary, on: bool, fs: int) -> void:
@@ -305,9 +322,9 @@ func _card_ticket() -> void:                                                  # 
 	var sx := cos(e * PI) if e < 0.5 else -cos(e * PI)                          # 1 → 0 → 1 вокруг вертикальной оси билета
 	sx = maxf(sx, 0.03)
 	var cx := 1040.0 + 220.0
-	draw_set_transform_matrix(Transform2D(Vector2(sx, 0.0), Vector2(0.0, 1.0 - 0.05 * (1.0 - sx)), Vector2(cx * (1.0 - sx), 456.0 * 0.05 * (1.0 - sx))))
+	draw_set_transform_matrix(Transform2D(Vector2(sx, 0.0), Vector2(0.0, 1.0 - 0.05 * (1.0 - sx)), Vector2(cx * (1.0 - sx), 456.0 * 0.05 * (1.0 - sx)) + _off))
 	_ticket_face(flip_prev if e < 0.5 else card)
-	draw_set_transform_matrix(Transform2D.IDENTITY)
+	draw_set_transform(_off, 0.0, Vector2.ONE)
 
 func _ticket_face(cd: Dictionary) -> void:
 	var x := 1040.0; var y := 72.0; var w := 440.0; var h := 768.0
@@ -334,16 +351,16 @@ func _ticket_face(cd: Dictionary) -> void:
 func _card_ship() -> void:                                                    # карточка корабля (фон «ангар»)
 	var right := 1480.0; var w := 520.0; var n := int(card.get("n", 1)); var total := int(card.get("total", 1))
 	var sw := 0.5 + 0.06 * sin(t_anim * 1.57)                                     # тень пульсирует вместе с покачиванием (shadowPulse 4 с)
-	draw_set_transform(Vector2(1100, 670), 0.0, Vector2(1.0 - 0.14 * (sw - 0.5) * 2.0, 0.107))
+	draw_set_transform(Vector2(1100, 670) + _off, 0.0, Vector2(1.0 - 0.14 * (sw - 0.5) * 2.0, 0.107))
 	for i in 12: draw_circle(Vector2.ZERO, 280.0 - i * 8.0, Color(0.36, 0.88, 1.0, 0.04))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_set_transform(_off, 0.0, Vector2.ONE)
 	var cur: Texture2D = card.get("pic")
 	if cur != null:                                                               # picture of the ship: bob 4 s, ±18 px, ±1.5°
 		var ph := sin(t_anim * TAU / 4.0)
 		var sz := Vector2(680, 460)
-		draw_set_transform(Vector2(1100, 372 - 9.0 - 9.0 * ph), deg_to_rad(-0.25 * ph), Vector2.ONE)
+		draw_set_transform(Vector2(1100, 372 - 9.0 - 9.0 * ph) + _off, deg_to_rad(-0.25 * ph), Vector2.ONE)
 		draw_texture_rect(cur, Rect2(-sz * 0.5, sz), false)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_set_transform(_off, 0.0, Vector2.ONE)
 	var name := String(card.get("name", ""))
 	var slog := _wrap(f_t8, "«%s»" % String(card.get("slogan", "")), 28, w)
 	var dsc := _wrap(f_t6, String(card.get("desc", "")), 24, 460.0)
@@ -482,14 +499,14 @@ func _draw_padmap() -> void:
 	for sl in PAD_SLOTS: _pad_chip(sl, "live" if live.has(sl["id"]) else ("cur" if String(sl["id"]) == cur_id and sel_id == "" else ""))
 	var lock_txt := String(padmap.get("locked", ""))
 	if lock_txt != "":                                                          # переназначение запрещено: всё серое + предупреждение
-		draw_rect(Rect2(0, 170, 1600, 580), Color(0.03, 0.04, 0.07, 0.8))
+		draw_rect(Rect2(_full().position.x, 170, _full().size.x, 580), Color(0.03, 0.04, 0.07, 0.8))
 		var lines := _wrap(f_t6, lock_txt, 26, 600.0); var bh := 74.0 + lines.size() * 34.0; var by := 450.0 - bh * 0.5
 		_box(Rect2(470, by + 8, 660, bh), Color(0, 0, 0, 0.8), Color(0, 0, 0, 0), 0, 8); _box(Rect2(460, by, 660, bh), INK, ORANGE, 3, 8)
 		_tri(Vector2(496, by + 34), 20, 1, ORANGE); _txt(f_t8, Vector2(520, by + 34), "ПЕРЕНАЗНАЧЕНИЕ НЕДОСТУПНО", 22, ORANGE)
 		for i in lines.size(): _txt(f_t6, Vector2(490, by + 78 + i * 34), lines[i], 26, ICE)
 	var pop: Dictionary = padmap.get("pop", {})
 	if sel_id != "" and lock_txt == "":
-		draw_rect(Rect2(0, 170, 1600, 560), Color(0, 0, 0, 0.72))               # затемняем всё, кроме выбранного элемента
+		draw_rect(Rect2(_full().position.x, 170, _full().size.x, 560), Color(0, 0, 0, 0.72))               # затемняем всё, кроме выбранного элемента
 		for sl in PAD_SLOTS:
 			if String(sl["id"]) != sel_id: continue
 			draw_line(_pad_anchor(sl), Vector2(float(sl["tx"]), float(sl["ty"])), ORANGE, 4.0, true)
@@ -526,6 +543,8 @@ func _pad_popup(sl: Dictionary, pop: Dictionary) -> void:                       
 
 # ---------- экраны ----------
 func _draw() -> void:
+	_sync_layout()
+	draw_set_transform(_off, 0.0, Vector2.ONE)
 	if mode == "main": _draw_main()
 	elif mode == "page": _draw_page()
 	elif mode == "pause": _draw_pause()
@@ -539,14 +558,14 @@ func _draw() -> void:
 
 func _main_bg(key: String, k: float) -> void:                              # фон пункта главного меню; k — яркость картинки (для затемнения)
 	var m := Color(k, k, k, 1.0)
-	if key == "track": _bg_img("track", 0.5, m); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.76)], [0.32, Color(0.012, 0.024, 0.063, 0.60)], [0.53, Color(0.012, 0.024, 0.063, 0.20)], [0.72, Color(0.012, 0.024, 0.063, 0.0)]])
-	elif key == "port": _bg_img("port", 1.0, m); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.02, 0.03, 0.07, 0.7)], [0.45, Color(0.02, 0.03, 0.07, 0.35)], [0.65, Color(0.02, 0.03, 0.07, 0.0)]])
-	elif key == "hangar": _bg_img("hangar", 1.0, m); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.02, 0.03, 0.07, 0.7)], [0.45, Color(0.02, 0.03, 0.07, 0.35)], [0.65, Color(0.02, 0.03, 0.07, 0.0)]])
-	elif key == "bar": _bg_img("bar", 0.5, m); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.94)], [0.3, Color(0.012, 0.024, 0.063, 0.86)], [0.52, Color(0.012, 0.024, 0.063, 0.45)], [0.7, Color(0.012, 0.024, 0.063, 0.0)]])
-	else: _bg_img(key, 0.5, m); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.92)], [0.34, Color(0.012, 0.024, 0.063, 0.8)], [0.6, Color(0.012, 0.024, 0.063, 0.3)], [0.75, Color(0.012, 0.024, 0.063, 0.0)]])
+	if key == "track": _bg_img("track", 0.5, m); _grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.76)], [0.32, Color(0.012, 0.024, 0.063, 0.60)], [0.53, Color(0.012, 0.024, 0.063, 0.20)], [0.72, Color(0.012, 0.024, 0.063, 0.0)]])
+	elif key == "port": _bg_img("port", 1.0, m); _grad_h(_full(), [[0.0, Color(0.02, 0.03, 0.07, 0.7)], [0.45, Color(0.02, 0.03, 0.07, 0.35)], [0.65, Color(0.02, 0.03, 0.07, 0.0)]])
+	elif key == "hangar": _bg_img("hangar", 1.0, m); _grad_h(_full(), [[0.0, Color(0.02, 0.03, 0.07, 0.7)], [0.45, Color(0.02, 0.03, 0.07, 0.35)], [0.65, Color(0.02, 0.03, 0.07, 0.0)]])
+	elif key == "bar": _bg_img("bar", 0.5, m); _grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.94)], [0.3, Color(0.012, 0.024, 0.063, 0.86)], [0.52, Color(0.012, 0.024, 0.063, 0.45)], [0.7, Color(0.012, 0.024, 0.063, 0.0)]])
+	else: _bg_img(key, 0.5, m); _grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.92)], [0.34, Color(0.012, 0.024, 0.063, 0.8)], [0.6, Color(0.012, 0.024, 0.063, 0.3)], [0.75, Color(0.012, 0.024, 0.063, 0.0)]])
 
 func _draw_main() -> void:
-	draw_rect(Rect2(0, 0, 1600, 900), Color("070B18"))
+	draw_rect(_full(), Color("070B18"))
 	if bg_key != bg_cur:                                                      # фон сменился: гаснет прежний, потом проявляется новый
 		bg_prev = bg_cur; bg_cur = bg_key; bg_t0 = t_anim
 		if bg_prev == "": bg_t0 = -10.0
@@ -554,7 +573,8 @@ func _draw_main() -> void:
 	if e >= 1.0 or bg_prev == "": _main_bg(bg_cur, 1.0)
 	elif e < 0.5: _main_bg(bg_prev, 1.0 - e * 2.0)
 	else: _main_bg(bg_cur, (e - 0.5) * 2.0)
-	_grad_v(Rect2(0, 720, 1600, 180), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.85))
+	var fr := _full()
+	_grad_v(Rect2(fr.position.x, fr.end.y - 180.0, fr.size.x, 180.0), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.85))
 	_frame()
 	_txt_sh(f_title, Vector2(120, 84 + 40), "КАРНАВАЛЬСКАЯ", 76, ICE, 5.0)
 	_txt_sh(f_title, Vector2(120, 84 + 80 + 66), "ГОНКА", 132, ORANGE, 6.0)
@@ -583,9 +603,9 @@ func _card_track() -> void:
 	_txt(f_t4, Vector2(panel.position.x + 30, panel.end.y - 34), "Схема полного маршрута", 15, Color(STEEL, 0.82))
 
 func _settings_bg(k: float) -> void:                                          # фон настроек: картинка пункта «Настройки» главного меню, сильно затемнённая
-	draw_rect(Rect2(0, 0, 1600, 900), Color.BLACK)
+	draw_rect(_full(), Color.BLACK)
 	_bg_img("engine", 0.5, Color(k, k, k * 1.1, 1.0))
-	_grad_v(Rect2(0, 0, 1600, 900), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0.55))
+	_grad_v(_full(), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0.55))
 
 func _draw_page() -> void:
 	_settings_bg(0.3)
@@ -598,7 +618,7 @@ func _draw_page() -> void:
 	_hint_bar(1480.0, 800.0, hint, Color("18224A"))
 
 func _draw_pause() -> void:
-	draw_rect(Rect2(0, 0, 1600, 900), Color(0.012, 0.024, 0.063, 0.72))
+	draw_rect(_full(), Color(0.012, 0.024, 0.063, 0.72))
 	var h := 14 + 40 + 80 + 28 + items.size() * 86.0 + 40 + 14
 	_box(Rect2(490, 130 + 10, 640, h), Color("010208"), Color(0, 0, 0, 0), 0, 8); _box(Rect2(480, 130, 640, h), Color("0E1733"), STEEL, 3, 8)
 	draw_rect(Rect2(494, 144, 612, h - 28), Color(STEEL.r, STEEL.g, STEEL.b, 0.5), false, 1.0)
@@ -607,7 +627,7 @@ func _draw_pause() -> void:
 	_hint_bar(1480.0, 756.0, "")
 
 func _draw_dialog() -> void:
-	_bg_img("exit"); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.92)], [0.34, Color(0.012, 0.024, 0.063, 0.8)], [0.6, Color(0.012, 0.024, 0.063, 0.3)], [0.75, Color(0.012, 0.024, 0.063, 0.0)]])
+	_bg_img("exit"); _grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.92)], [0.34, Color(0.012, 0.024, 0.063, 0.8)], [0.6, Color(0.012, 0.024, 0.063, 0.3)], [0.75, Color(0.012, 0.024, 0.063, 0.0)]])
 	_frame()
 	_txt_sh(f_title, Vector2(120, 250), title, 76, ICE, 5.0)
 	_txt(f_t6, Vector2(120, 340), hint, 30, STEEL)
@@ -615,7 +635,7 @@ func _draw_dialog() -> void:
 	_hint_bar(1480.0, 756.0, "")
 
 func _draw_linkdlg() -> void:                                                # диалог «Открыть ссылку?»: QR-код, адрес и кнопки «Закрыть» / «Перейти»
-	_bg_img("exit"); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.94)], [0.5, Color(0.012, 0.024, 0.063, 0.82)], [0.8, Color(0.012, 0.024, 0.063, 0.45)], [1.0, Color(0.012, 0.024, 0.063, 0.3)]])
+	_bg_img("exit"); _grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.94)], [0.5, Color(0.012, 0.024, 0.063, 0.82)], [0.8, Color(0.012, 0.024, 0.063, 0.45)], [1.0, Color(0.012, 0.024, 0.063, 0.3)]])
 	_frame()
 	_txt_sh(f_title, Vector2(120, 210), title, 64, ICE, 5.0)
 	_txt(f_t8, Vector2(120, 290), String(card.get("name", "")), 34, ORANGE)
@@ -648,9 +668,10 @@ func _link_pill(right_x: float, cy: float, label: String, bg: Color) -> float:
 
 func _draw_about() -> void:
 	_bg_img("about")
-	_grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.97)], [0.52, Color(0.012, 0.024, 0.063, 0.91)], [0.78, Color(0.012, 0.024, 0.063, 0.56)], [1.0, Color(0.012, 0.024, 0.063, 0.28)]])
-	_grad_v(Rect2(0, 700, 1600, 200), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.92))
-	draw_rect(Rect2(24, 24, 1552, 852), Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
+	_grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.97)], [0.52, Color(0.012, 0.024, 0.063, 0.91)], [0.78, Color(0.012, 0.024, 0.063, 0.56)], [1.0, Color(0.012, 0.024, 0.063, 0.28)]])
+	var fr := _full()
+	_grad_v(Rect2(fr.position.x, fr.end.y - 200.0, fr.size.x, 200.0), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.92))
+	draw_rect(_full().grow(-24.0), Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
 	var mw := f_title.get_string_size("МЕНЮ", HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
 	_txt(f_title, Vector2(120, 60 + 54), "МЕНЮ", 30, STEEL)
 	_tri(Vector2(120 + mw + 22, 60 + 54), 16, 1, ORANGE)
@@ -691,8 +712,8 @@ func _draw_about() -> void:
 	_hint_bar(1480.0, 756.0, hint)
 
 func _draw_project() -> void:                                                # «Об игре › О проекте»: слева разделы, справа текст выбранного
-	_bg_img("about"); _grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.97)], [0.7, Color(0.012, 0.024, 0.063, 0.93)], [1.0, Color(0.012, 0.024, 0.063, 0.85)]])
-	draw_rect(Rect2(24, 24, 1552, 852), Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
+	_bg_img("about"); _grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.97)], [0.7, Color(0.012, 0.024, 0.063, 0.93)], [1.0, Color(0.012, 0.024, 0.063, 0.85)]])
+	draw_rect(_full().grow(-24.0), Color(STEEL.r, STEEL.g, STEEL.b, 0.35), false, 2.0)
 	var mw := f_title.get_string_size("ОБ ИГРЕ", HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
 	_txt(f_title, Vector2(120, 60 + 54), "ОБ ИГРЕ", 30, STEEL)
 	_tri(Vector2(120 + mw + 22, 60 + 54), 16, 1, ORANGE)
@@ -718,7 +739,8 @@ func _draw_project() -> void:                                                # �
 
 func _draw_ach() -> void:                                                   # грамоты на стене каюты
 	_bg_img("cabin")
-	_grad_v(Rect2(0, 740, 1600, 160), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.92))
+	var fr := _full()
+	_grad_v(Rect2(fr.position.x, fr.end.y - 160.0, fr.size.x, 160.0), Color(0.012, 0.024, 0.063, 0.0), Color(0.012, 0.024, 0.063, 0.92))
 	_txt_sh(f_title, Vector2(250, 44 + 48), "ДОСТИЖЕНИЯ", 64, ICE, 5.0)
 	var got := 0
 	for it in items: if String(it.get("st", "")) in ["got", "new"]: got += 1
@@ -789,7 +811,7 @@ func _mmss(t: float) -> String:
 	return "%d:%05.2f" % [int(t) / 60, fmod(t, 60.0)]
 
 func _draw_results() -> void:                                                  # финиш: таблица, место и рекорд, новые достижения
-	_grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.88)], [0.6, Color(0.012, 0.024, 0.063, 0.72)], [1.0, Color(0.012, 0.024, 0.063, 0.5)]])
+	_grad_h(_full(), [[0.0, Color(0.012, 0.024, 0.063, 0.88)], [0.6, Color(0.012, 0.024, 0.063, 0.72)], [1.0, Color(0.012, 0.024, 0.063, 0.5)]])
 	_frame()
 	var ttl := "ДИСКВАЛИФИКАЦИЯ" if bool(res.get("dsq", false)) else "ФИНИШ"
 	var tsz := 66 if bool(res.get("dsq", false)) else 96

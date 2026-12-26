@@ -156,7 +156,7 @@ const ORANGE := Color(1.0, 0.58, 0.16)
 const DARK := Color(0.07, 0.05, 0.03, 0.62)
 const LEVEL_DESC := ["Максимальная помощь: корабль едет почти как автомобиль, сам выравнивается по крену.",
 	"Сильная помощь: снос гасится, крен выравнивается.", "Помощь слабее, управление ближе к настоящему.",
-	"Без гашения сноса: инерция как есть. Для тех, кто освоился.", "Всё вручную: нет удержания высоты и стабилизации, схема 2. Для психов."]
+	"Без гашения сноса: инерция как есть. Для тех, кто освоился.", "Всё вручную: нет удержания высоты и стабилизации, схема 2. Вращение гасит только атмосфера — чем выше, тем слабее. Для психов."]
 
 var sfx: UiSfx
 
@@ -520,7 +520,7 @@ func _page_items() -> Array:
 			var xc := _bool_item("Кэширование текстур", "tex_cache", tex_hint); xc["sub"] = tex_hint
 			it = [tc, xc, back]
 		"controls":
-			it = [{"t": "Схема геймпада:  ◀ %d ▶" % (main.scheme + 1), "l": "Схема геймпада", "kind": "choice", "val": "%d" % (main.scheme + 1), "cw": 80.0, "cfs": 28, "d": "Схема 1: левый стик — тангаж (вверх-вниз) и крен (влево-вправо), бамперы LB/RB — рыскание, правый стик — маневровые (всё переназначается). Схема 2: каждый стик управляет своим бортом маневровых.", "s": func(_d): _flip_scheme(), "a": func(): _flip_scheme()},
+			it = [{"t": "Схема геймпада:  ◀ %d ▶" % (main.scheme_choice + 1), "l": "Схема геймпада", "kind": "choice", "val": "%d" % (main.scheme_choice + 1), "cw": 80.0, "cfs": 28, "d": "Схема 1: левый стик — тангаж (вверх-вниз) и крен (влево-вправо), бамперы LB/RB — рыскание, правый стик — маневровые (всё переназначается). Схема 2: каждый стик управляет своим бортом маневровых. На уровне «Киборг» всегда используется схема 2, но выбранная здесь схема сохраняется для остальных уровней.", "s": func(_d): _flip_scheme(), "a": func(): _flip_scheme()},
 				_bool_item("Левый стик, влево-вправо: инверсия", "inv_lx"), _bool_item("Левый стик, вверх-вниз: инверсия", "inv_ly"),
 				_bool_item("Правый стик, влево-вправо: инверсия", "inv_rx"), _bool_item("Правый стик, вверх-вниз: инверсия", "inv_ry"),
 				_bool_item("Клавиатура: инверсия тангажа (стрелки вверх-вниз)", "inv_kb_pitch"),
@@ -649,7 +649,9 @@ func _set_sfx(x: float) -> void:
 	_set_cfg("sfx", x)
 
 func _flip_scheme() -> void:
-	main.scheme = 1 - main.scheme; main._save_cfg()
+	main.scheme_choice = 1 - main.scheme_choice
+	if main._lvl() != 4: main.scheme = main.scheme_choice
+	main._save_cfg()
 
 func _set_vol(x: float) -> void:
 	main.cfg["vol"] = x; main._save_cfg(); _apply_volume()
@@ -679,7 +681,7 @@ func _reset_pad() -> void:
 func _reset_controls() -> void:
 	for k in ["inv_lx", "inv_ly", "inv_rx", "inv_ry", "swap_roll", "inv_kb_pitch"]: main.cfg[k] = false
 	main._load_pad(); main.apply_pad()
-	main.cfg["deadzone"] = 0.12; main.scheme = 0
+	main.cfg["deadzone"] = 0.12; main.scheme = 0; main.scheme_choice = 0
 	for kb in main.KEYBIND: main.keys[kb[0]] = kb[2]
 	main.apply_keys(); main._save_cfg()
 
@@ -757,7 +759,7 @@ func _sync_skin() -> void:                                                 # д�
 	skin.title = _page_title(); skin.rows_w = 1000.0
 	if plot != null and plot.get_parent() != skin: plot.get_parent().remove_child(plot); skin.add_child(plot)
 	plot.visible = page.begins_with("organ:")
-	if plot.visible: plot.position = Vector2(860, 224); skin.rows_w = 720.0
+	if plot.visible: plot.position = skin.design_offset() + Vector2(860, 224); skin.rows_w = 720.0
 	match page:
 		"main":
 			if state == "menu":
@@ -997,6 +999,7 @@ func _show_state(st: String) -> void:
 
 func open_menu() -> void:
 	main.cam_mode = 3
+	if main._lvl() != 4: main.scheme = main.scheme_choice
 	_show_state("menu"); main._sync_time_scale()
 
 func open_pause() -> void:
@@ -1170,7 +1173,9 @@ func _confirm_pause_level(nxt: int) -> void:
 	_apply_level(nxt)
 
 func _apply_level(nxt: int) -> void:
-	main.cfg["level"] = nxt; main._save_cfg(); _refresh_items()
+	main.cfg["level"] = nxt
+	if nxt != 4: main.scheme = main.scheme_choice
+	main._save_cfg(); _refresh_items()
 
 func _input(ev: InputEvent) -> void:                                   # перехват клавиши при переназначении
 	if state == "hud" and main.racing and main.start_t <= 0.0 and not main.p_fin and _ach_on():                 # полёт на геймпаде / клавиатуре: достаточно нескольких событий
@@ -1407,6 +1412,7 @@ func _process(_dt: float) -> void:
 			_on_static_dialog_secondary()
 		return
 	if main.ship == null: return
+	if plot != null and plot.visible and skin != null: plot.position = skin.design_offset() + Vector2(860, 224)
 	if toast_lbl != null and toast_lbl.visible:                                    # плашка получения достижения гаснет
 		var left := toast_t - Time.get_ticks_msec() / 1000.0
 		if left <= 0.0: toast_lbl.visible = false

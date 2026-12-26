@@ -1,4 +1,6 @@
 {
+	"air_spin_damp": 0.3333,
+	"air_spin_top": 5500.0,
 	"assist_damp": 1.0,
 	"assist_damp_yaw": 4.0,
 	"boost.fn": 0.0,
@@ -26,6 +28,9 @@
 	"cam_rot_lag": 0.11,
 	"cam_shake": 0.9,
 	"cam_smooth": 4.0,
+	"crash_overtake_gain": 1.08,
+	"crash_overtake_power": 300.0,
+	"crash_overtake_t": 15.0,
 	"damage_smoke_frac": 0.5,
 	"eng_skew": 1.0,
 	"fork_flip": 1.0,
@@ -92,8 +97,5 @@
 	"yaw.k": 3.0,
 	"yaw.max": 1.0,
 	"yaw.start": 0.1,
-	"yaw.time": 0.6,
-	"crash_overtake_power": 300.0,
-	"crash_overtake_t": 15.0,
-	"crash_overtake_gain": 1.08
+	"yaw.time": 0.6
 }
