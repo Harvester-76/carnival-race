@@ -43,6 +43,7 @@ const CAM_MODES := ["chase", "far", "side", "free", "right", "cockpit"]
 const CAM_NAMES := ["Сзади", "Далеко сзади", "Сбоку слева", "Облёт корабля", "Сбоку справа", "От первого лица"]
 # Корабли-участники из книг (порядок от сильнейшего бота к слабейшему): Космоолухи-4 «Космотехнолухи», Космоолухи-9 «Киберканикулы»
 const G := 9.8
+const STAB_ENGINE_VIS_GAIN := 0.6           # визуальная сила маневровых от стабилизации: 1 рад/с² гашения → 0.6 силы (заметнее обычного газа)
 var ship_names: Array[String] = []
 var ship_id := 0
 var ship_mass_kg := 40000.0
@@ -1143,7 +1144,8 @@ func _physics_process(dt: float) -> void:
 			log_engine_force_world += nose_force_world
 	# --- стабилизация: гасит вращение, пока нет команды на вращение ---
 	var av := bs.inverse() * ship.angular_velocity
-	var stab_on := assist and (lv > 1 or _remaining("shunt") > 0.999)       # Салага/Ученик: при потере маневровых стабилизация отключается
+	var av_before_stab := av
+	var stab_on := assist and not motors_off and (lv > 1 or _remaining("shunt") > 0.999)       # Салага/Ученик: при потере маневровых стабилизация отключается; «Моторы выкл» отключает и её, и выравнивание
 	var lvl_done := false
 	if stab_on and float(C.LEVEL_ROLL[lv]) > 0.0 and ((scheme == 0 and absf(gy.z) < 0.02) or (scheme == 1 and Vector2(ctrl["shl"].y, ctrl["shr"].y).length() < 0.05)):
 		var fw := -bs.z                                                      # плавно выравниваем крен: верх корабля к «плоскому» положению вокруг носа
@@ -1159,6 +1161,17 @@ func _physics_process(dt: float) -> void:
 			if i == 2 and lvl_done: continue
 			if absf(gy[i]) < 0.02: av[i] = move_toward(av[i], 0.0, float(ad[i]) * dt)
 	elif stab_on and Vector2(ctrl["shl"].y, ctrl["shr"].y).length() < 0.05: av = av.move_toward(Vector3.ZERO, P("assist_damp") * dt)
+	var stab_av := Vector3.ZERO
+	if stab_on and dt > 0.0: stab_av = (av - av_before_stab) / dt       # угловое ускорение, которое внесла стабилизация (локальные оси, рад/с²)
+	if stab_on and not motors_off:                                      # показываем её работу маневровыми: они разворачиваются против вращения и дают форсаж
+		for nm in engines:
+			var es = engines[nm]
+			if es["kind"] != "shunt" or not parts.has(nm): continue
+			var rp: Vector3 = es["pos"]
+			var sz := 1.0 if rp.z >= 0.0 else -1.0
+			var sx := 1.0 if rp.x >= 0.0 else -1.0
+			var fs := Vector3(stab_av.y * sz, -stab_av.x * sz + stab_av.z * sx, 0.0) * STAB_ENGINE_VIS_GAIN
+			eng_force[nm] = (eng_force.get(nm, Vector3.ZERO) as Vector3) + fs
 	if not stab_on:                                              # стабилизация выключена (Киборг): вращение гасит только атмосфера, с высотой всё слабее и выше порога — никак
 		var air_y := ship.global_position.y
 		var air_top: float = P("air_spin_top")
