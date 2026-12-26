@@ -112,6 +112,7 @@ func intro_map_t() -> float:                                                  # 
 	return (INTRO_T - start_t) - INTRO_SLIDE_T if in_cutscene() else 99.0
 func music_ok() -> bool: return not (evo_mode or test_mode or shot_mode or soak or not (ui_shot == "" or ui_shot == "intro"))
 func begin_intro() -> void:
+	p_min_level = _lvl(); p_level_prev = _lvl(); p_level_changed = false
 	if music == null or not music_ok(): start_t = 4.0; return
 	assist = true; start_t = INTRO_T; intro_on = true; cam_snap = true; music.play_intro(); intro_skipped = false; intro_seen = false
 	if world_env != null: world_env.fog_density = C.FOG_BASE                     # профиль сцены做起雾 вчетверо плотнее рабочего: катсцена должна идти с базовой прозрачностью
@@ -267,7 +268,11 @@ const LEVEL_TAGS := ["Случайно попал на трассу", "Чест�
 # гашение «неносовой» инерции: [вбок, вверх-вниз, усиление при тяге главных], 1/с; Ветеран = как раньше; Киборг = как Ветеран, но без помощи
 var prev_lvl := -1
 func _lvl() -> int: return clampi(int(cfg["level"]), 0, 4)
-var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true, "gfx_terrain_lite": false}
+var p_min_level := -1                                                       # минимальный уровень сложности, использованный в текущем заезде (для рекордов и достижений)
+var p_level_prev := -1                                                     # предыдущий уровень сложности в текущем заезде (для отметки о смене на финише)
+var p_level_changed := false                                                # уровень сложности менялся в процессе текущего заезда
+func _race_level() -> int: return _lvl() if p_min_level < 0 else clampi(p_min_level, 0, 4)
+var cfg := {"version": APP_VERSION, "hud_mode": 0, "hud_alpha": 0.72, "hud_margin": 0.0, "hud_level": true, "hud_chip": true, "inv_lx": false, "inv_ly": false, "inv_rx": false, "inv_ry": false, "swap_roll": false, "inv_kb_pitch": false, "deadzone": 0.12, "level": 3, "pause_level_warn_seen": false, "vol": 1.0, "music": 0.8, "menu_music": 0.5, "sfx": 1.0, "rumble": true, "ship_sfx": 0.8, "cam_view": 0, "track_mode": "STATIC", "track_id": "", "track_source": "Static", "stats": {}, "ship": 0, "ach": {}, "rec": {}, "track_cache": true, "tex_cache": true, "smoke_quality": SMOKE_QUALITY_SIMPLE, "gfx_hull_detail": true, "gfx_interior": true, "gfx_engine_anim": true, "gfx_shadows": true, "gfx_terrain_textures": true, "gfx_sky_clouds": true, "gfx_terrain_lite": false}
 var static_mode := false
 var static_unavailable := false
 var static_track_verified := false
@@ -828,6 +833,7 @@ func _color_cps() -> void:
 		m.albedo_color = col; m.emission = col; m.emission_energy_multiplier = 3.0 if i == next_cp else 0.6
 
 func _reset() -> void:
+	p_min_level = _lvl(); p_level_prev = _lvl(); p_level_changed = false
 	for d in debris: if is_instance_valid(d): d.queue_free()
 	debris.clear()
 	if frame > 0:
@@ -851,6 +857,8 @@ func _load_cfg() -> void:
 	_load_pad(cf if has_cf else null)
 	if not has_cf: return
 	for k in cfg: cfg[k] = cf.get_value("controls", k, cfg[k])
+	var warn_seen_missing := not cf.has_section_key("controls", "pause_level_warn_seen")       # миграция старых конфигов: новый флаг предупреждения о смене сложности
+	cfg["pause_level_warn_seen"] = bool(cfg.get("pause_level_warn_seen", false))
 	cfg["smoke_quality"] = clampi(int(cfg.get("smoke_quality", SMOKE_QUALITY_SIMPLE)), SMOKE_QUALITY_OFF, SMOKE_QUALITY_REALISTIC)
 	if not cf.has_section_key("controls", "track_mode"):
 		cfg["track_mode"] = "STATIC" if String(cfg.get("track_source", "Static")) == "Static" else "GENERATED"
@@ -884,7 +892,7 @@ func _load_cfg() -> void:
 
 	if not ok and not (evo_mode or test_mode or soak or shot_mode):
 		cfg["ach"] = {}; cfg["rec"] = {}; cfg["stats"] = {}; tamper_flag = true; _save_cfg()
-	elif stored == "": _save_cfg()
+	elif stored == "" or warn_seen_missing: _save_cfg()
 
 # Подпись прогресса (достижения, рекорды, статистика): если файл правили руками, при старте подпись не сойдётся
 var tamper_flag := false
@@ -1509,6 +1517,14 @@ func _process(dt: float) -> void:
 			racing = true
 			_log_open()
 			if intro_on: intro_on = false; music.race_started()
+	if not p_fin and not p_dsq:
+		var cur_lvl := _lvl()
+		if p_min_level < 0:
+			p_min_level = cur_lvl; p_level_prev = cur_lvl
+		else:
+			if cur_lvl != p_level_prev:
+				p_level_changed = true; p_level_prev = cur_lvl
+			p_min_level = mini(p_min_level, cur_lvl)
 	if racing: race_t += dt
 	# запретная зона по высоте: границы не видно и не бьёт, но надо выйти за RIM_GRACE секунд
 	if ship.global_position.y > RIM_Y and not soak and not speedtest_active and not p_dsq and dsq_t <= 0.0:       # после дисквалификации (и пока идёт её отсчёт) время выше потолка больше не копится

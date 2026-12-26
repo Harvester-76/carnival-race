@@ -460,7 +460,9 @@ func _tv_item(label: String, key: String, step: float, lo: float, hi: float, hin
 
 func _page_items() -> Array:
 	var lv: String = main.LEVEL_NAMES[main._lvl()]
-	var lvl_item := {"t": "Сложность:  ◀ %s ▶" % lv, "l": "Сложность", "kind": "choice", "val": lv, "cw": 300.0, "cfs": 26, "d": main.LEVEL_TAGS[main._lvl()] + "\n" + LEVEL_DESC[main._lvl()], "s": func(d): _change_level(d), "a": func(): _change_level(1), "id": "level"}
+	var lvl_desc: String = main.LEVEL_TAGS[main._lvl()] + "\n" + LEVEL_DESC[main._lvl()]
+	if state == "pause": lvl_desc += "\n\nДля результатов, рекордов и достижений будет учтён минимальный уровень сложности, использованный за этот заезд."
+	var lvl_item := {"t": "Сложность:  ◀ %s ▶" % lv, "l": "Сложность", "kind": "choice", "val": lv, "cw": 300.0, "cfs": 26, "d": lvl_desc, "s": func(d): _change_level(d), "a": func(): _change_level(1), "id": "level"}
 	var sid: int = clampi(int(main.cfg.get("ship", 0)), 0, main.ship_names.size() - 1)
 	var ship_item := {"t": "Корабль:  ◀ %s ▶" % main.ship_names[sid], "l": "Корабль", "kind": "choice", "val": main.ship_names[sid], "cw": 300.0, "cfs": 26, "d": main.ship_desc(sid), "s": func(d): _change_ship(d), "a": func(): _change_ship(1), "id": "ship"}
 	var back := {"t": "Назад", "a": func(): back_page()}
@@ -483,9 +485,9 @@ func _page_items() -> Array:
 			it = [
 				{"role": "Проект", "name": "Планы и режимы", "d": "Описание режимов, трассы, ограничений демо и планов на Unreal.", "a": func(): goto_page("project")},
 				{"role": "Автор идеи и разработчик", "name": "Harvester", "tg": "https://t.me/another_test_subject", "d": "Автор идеи и разработчик Godot-демо.", "a": func(): open_link("Telegram-канал Harvester", "https://t.me/another_test_subject", "tg")},
-				{"role": "Художник и дизайнер", "name": "ManekiNeko", "vk": "https://vk.ru/natalyzyko", "d": "Четыре концепта кораблей; использование запланировано с разрешения и с указанием авторства.", "a": func(): open_link("ManekiNeko — VK", "https://vk.ru/natalyzyko", "vk")},
+				{"role": "Концепты кораблей", "name": "ManekiNeko", "vk": "https://vk.ru/natalyzyko", "d": "Четыре концепта кораблей; использование запланировано с разрешения и с указанием авторства.", "a": func(): open_link("ManekiNeko — VK", "https://vk.ru/natalyzyko", "vk")},
 				{"role": "Исходники проекта", "name": "GitHub", "gh": GITHUB_URL, "d": "Исходный код и история разработки проекта.", "a": func(): open_link("Проект на GitHub", GITHUB_URL, "github")},
-				{"role": "Музыка · предоставлена автором", "name": "Re:Cycle", "links": true, "lk": about_link, "d": "Музыка предоставлена автором с разрешения; не создавалась специально для игры.", "s": func(d): about_link = posmod(about_link + d, 2), "a": func(): open_link(["Re:Cycle — VK", "Re:Cycle — SoundCloud"][about_link], LINKS[about_link], ["vk_music", "soundcloud"][about_link])}
+				{"role": "Музыка", "name": "Re:Cycle", "links": true, "lk": about_link, "d": "Музыка предоставлена автором с разрешения; не создавалась специально для игры.", "s": func(d): about_link = posmod(about_link + d, 2), "a": func(): open_link(["Re:Cycle — VK", "Re:Cycle — SoundCloud"][about_link], LINKS[about_link], ["vk_music", "soundcloud"][about_link])}
 			]
 		"ach":
 			var got: Dictionary = main.cfg.get("ach", {})
@@ -933,7 +935,7 @@ func _eval_finish() -> void:                                                # р
 		if int(stt["dsq_streak"]) >= 10: grant("klutz")
 		_check_tester(); return
 	stt["dsq_streak"] = 0
-	var lvl: int = main._lvl(); var sid := int(main.cfg.get("ship", 0)); var key := "%d:%d" % [lvl, sid]
+	var lvl: int = main._race_level(); var sid := int(main.cfg.get("ship", 0)); var key := "%d:%d" % [lvl, sid]
 	_sadd("ships_done", sid); _sadd("levels_done", lvl); stt["finishes"] = int(stt.get("finishes", 0)) + 1
 	var rec: Dictionary = main.cfg.get("rec", {}); var t: float = main.p_fin_t
 	if rec.has(key): fin_info["rec_prev"] = float(rec[key])
@@ -1156,7 +1158,18 @@ func _change_cam_view(d: int) -> void:
 	main.cfg["cam_view"] = posmod(int(main.cfg["cam_view"]) + d, main.CAM_NAMES.size()); main._save_cfg(); _refresh_items()
 
 func _change_level(d: int) -> void:
-	main.cfg["level"] = posmod(int(main.cfg["level"]) + d, 5); main._save_cfg(); _refresh_items()
+	var nxt := posmod(int(main.cfg["level"]) + d, 5)
+	if state == "pause" and not bool(main.cfg.get("pause_level_warn_seen", false)):
+		_show_static_dialog("confirm", "Смена сложности в гонке", "Для результатов, рекордов и достижений будет учтён минимальный уровень сложности, использованный за этот заезд (сейчас зачтён: «%s»).\n\nЕсли вы уже летели на более простом уровне, повышение сложности перед финишем не поможет. Это предупреждение показывается один раз.\n\nПереключить на «%s»?" % [main.LEVEL_NAMES[main._race_level()], main.LEVEL_NAMES[nxt]], "Переключить", func(): _confirm_pause_level(nxt), "Отмена", Callable())
+		return
+	_apply_level(nxt)
+
+func _confirm_pause_level(nxt: int) -> void:
+	main.cfg["pause_level_warn_seen"] = true; main._save_cfg()
+	_apply_level(nxt)
+
+func _apply_level(nxt: int) -> void:
+	main.cfg["level"] = nxt; main._save_cfg(); _refresh_items()
 
 func _input(ev: InputEvent) -> void:                                   # перехват клавиши при переназначении
 	if state == "hud" and main.racing and main.start_t <= 0.0 and not main.p_fin and _ach_on():                 # полёт на геймпаде / клавиатуре: достаточно нескольких событий
@@ -1372,10 +1385,11 @@ func _update_results() -> void:
 		var e2: Dictionary = ents[i]
 		rws.append({"n": e2["n"], "place": i + 1, "me": e2["me"], "dnf": not e2["fin"], "time": skin._mmss(float(e2["t"])) if e2["fin"] else (("дисквал." if (e2["me"] and main.p_dsq) else "сошёл") if e2["dnf"] else "%d%%" % int(clampf(float(e2["p"]) / main.race_len, 0.0, 1.0) * 100.0))})
 	skin.res["dsq"] = main.p_dsq; skin.res["rows"] = rws; skin.res["place"] = (main.bots.size() + 1 if main.p_dsq else main.rank); skin.res["of"] = main.bots.size() + 1
-	skin.res["ship"] = main.ship_names[clampi(int(main.cfg.get("ship", 0)), 0, main.ship_names.size() - 1)]; skin.res["level"] = main.LEVEL_NAMES[main._lvl()]
+	skin.res["ship"] = main.ship_names[clampi(int(main.cfg.get("ship", 0)), 0, main.ship_names.size() - 1)]; skin.res["level"] = main.LEVEL_NAMES[main._race_level()]
+	skin.res["level_note"] = "Данные учтены для минимального уровня, использованного в процессе текущей сессии." if main.p_level_changed else ""
 	skin.res["time_txt"] = skin._mmss(main.p_fin_t) if main.p_fin else "—"
 	skin.res["rec_new"] = bool(fin_info.get("rec_new", false)); skin.res["rec_prev"] = skin._mmss(float(fin_info["rec_prev"])) if float(fin_info.get("rec_prev", -1.0)) >= 0.0 else ""
-	var rk: String = "%d:%d" % [main._lvl(), int(main.cfg.get("ship", 0))]
+	var rk: String = "%d:%d" % [main._race_level(), int(main.cfg.get("ship", 0))]
 	skin.res["rec_txt"] = "рекорд трассы " + skin._mmss(float(main.cfg.get("rec", {}).get(rk, main.p_fin_t))) if main.p_fin else ""
 	skin.res["ach"] = fin_info.get("ach", [])
 

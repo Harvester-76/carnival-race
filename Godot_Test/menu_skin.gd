@@ -637,6 +637,15 @@ func _tg_icon(c: Vector2, sc: float, bg: Color = Color("27A7E7"), fg: Color = Co
 	var P := func(x: float, y: float) -> Vector2: return c + Vector2(x, y) * sc
 	draw_colored_polygon(PackedVector2Array([P.call(-8.0, -0.5), P.call(7.5, -7.0), P.call(4.5, 8.0), P.call(-0.5, 3.5), P.call(-3.0, 7.0), P.call(-3.5, 2.0), P.call(4.0, -4.0), P.call(-5.0, 1.0)]), fg)
 
+func _link_pill(right_x: float, cy: float, label: String, bg: Color) -> float:
+	var fs := 19
+	var tw := f_t7.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var w := tw + 32.0
+	var x := right_x - w
+	_box(Rect2(x, cy - 19.0, w, 38.0), bg, Color(0, 0, 0, 0), 0, 9)
+	_txt(f_t7, Vector2(x, cy), label, fs, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, w)
+	return x
+
 func _draw_about() -> void:
 	_bg_img("about")
 	_grad_h(Rect2(0, 0, 1600, 900), [[0.0, Color(0.012, 0.024, 0.063, 0.97)], [0.52, Color(0.012, 0.024, 0.063, 0.91)], [0.78, Color(0.012, 0.024, 0.063, 0.56)], [1.0, Color(0.012, 0.024, 0.063, 0.28)]])
@@ -653,13 +662,13 @@ func _draw_about() -> void:
 	_txt(f_t6, Vector2(120, 232 + 14), String(card.get("version", "")), 24, STEEL)
 	_para(f_t6, Vector2(120, 270), String(card.get("about", "")), 22, ICE, 1360.0, 27.0)
 
-	_txt(f_t8, Vector2(120, 364), "АВТОРСТВО И ТВОРЧЕСКИЙ ВКЛАД", 21, STEEL)
-	draw_line(Vector2(120, 392), Vector2(1480, 392), Color(STEEL.r, STEEL.g, STEEL.b, 0.3), 2.0)
+	_txt(f_t8, Vector2(120, 388), "АВТОРСТВО И ТВОРЧЕСКИЙ ВКЛАД", 21, STEEL)
+	draw_line(Vector2(120, 404), Vector2(1480, 404), Color(STEEL.r, STEEL.g, STEEL.b, 0.3), 2.0)
 
 	# Единая вертикальная сетка сохраняет соответствие стрелок и порядка выбора.
 	for i in mini(items.size(), 5):
 		var it: Dictionary = items[i]
-		var y := 404.0 + i * 66.0
+		var y := 418.0 + i * 66.0
 		var r := Rect2(94, y, 1412, 58)
 		var on := i == sel
 		_box(r, Color(ORANGE.r, ORANGE.g, ORANGE.b, 0.15) if on else Color(0.012, 0.024, 0.063, 0.54), ORANGE if on else Color(STEEL.r, STEEL.g, STEEL.b, 0.22), 3 if on else 1, 8)
@@ -668,26 +677,17 @@ func _draw_about() -> void:
 		_txt(f_t8, Vector2(430, y + 18), String(it.get("name", "")), 25, ICE)
 		_txt(f_t4, Vector2(430, y + 43), String(it.get("d", "")), 15, Color(SOFT.r, SOFT.g, SOFT.b, 0.96))
 		# Плашки обозначают доступные ссылки; открытие выполняется кнопкой A.
+		var cy := y + 29.0
 		var bx := r.end.x - 16.0
 		if bool(it.get("links", false)):
 			for lk in [["SoundCloud", Color("FF5500")], ["VK", Color("0077FF")]]:
-				var lw := f_t7.get_string_size(lk[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 22.0
-				bx -= lw
-				_box(Rect2(bx, y + 7, lw, 26), lk[1], Color(0, 0, 0, 0), 0, 6)
-				_txt(f_t7, Vector2(bx + 8, y + 20), lk[0], 15, Color.WHITE)
-				bx -= 7.0
+				bx = _link_pill(bx, cy, lk[0], lk[1]) - 10.0
 		elif String(it.get("tg", "")) != "":
-			var vw := f_t7.get_string_size("Telegram", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
-			bx -= vw; _box(Rect2(bx, y + 7, vw, 26), Color("27A7E7"), Color(0, 0, 0, 0), 0, 6)
-			_txt(f_t7, Vector2(bx + 9, y + 20), "Telegram", 15, Color.WHITE)
+			_link_pill(bx, cy, "Telegram", Color("27A7E7"))
 		elif String(it.get("vk", "")) != "":
-			var vw := f_t7.get_string_size("VK", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
-			bx -= vw; _box(Rect2(bx, y + 7, vw, 26), Color("0077FF"), Color(0, 0, 0, 0), 0, 6)
-			_txt(f_t7, Vector2(bx + 9, y + 20), "VK", 15, Color.WHITE)
+			_link_pill(bx, cy, "VK", Color("0077FF"))
 		elif String(it.get("gh", "")) != "":
-			var gw := f_t7.get_string_size("GitHub", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x + 18.0
-			bx -= gw; _box(Rect2(bx, y + 7, gw, 26), Color("24292F"), Color(0, 0, 0, 0), 0, 6)
-			_txt(f_t7, Vector2(bx + 9, y + 20), "GitHub", 15, Color.WHITE)
+			_link_pill(bx, cy, "GitHub", Color("24292F"))
 	_hint_bar(1480.0, 756.0, hint)
 
 func _draw_project() -> void:                                                # «Об игре › О проекте»: слева разделы, справа текст выбранного
@@ -795,6 +795,8 @@ func _draw_results() -> void:                                                  #
 	var tsz := 66 if bool(res.get("dsq", false)) else 96
 	_txt_sh(f_title, Vector2(120, 72 + 48), ttl, tsz, ORANGE, 6.0)
 	_txt(f_t6, Vector2(120 + f_title.get_string_size(ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, tsz).x + 28, 72 + 74), "Сложность: %s" % String(res.get("level", "")), 28, STEEL)
+	var lvl_note := String(res.get("level_note", ""))
+	if lvl_note != "": _txt(f_t4, Vector2(120, 178), lvl_note, 16, SOFT)
 	var x := 120.0; var w := 880.0; var y := 200.0
 	_txt(f_t8, Vector2(x + 24, y + 12), "МЕСТО", 22, STEEL); _txt(f_t8, Vector2(x + 24 + 100, y + 12), "ПИЛОТ", 22, STEEL); _txt(f_t8, Vector2(x + w - 24 - 180, y + 12), "ВРЕМЯ", 22, STEEL, HORIZONTAL_ALIGNMENT_RIGHT, 180.0)
 	draw_line(Vector2(x, y + 30), Vector2(x + w, y + 30), Color(STEEL.r, STEEL.g, STEEL.b, 0.4), 2.0)
