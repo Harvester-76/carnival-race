@@ -71,6 +71,9 @@ var p_back := 0.0                           # статистика заезда 
 var p_max_y := 0.0
 var p_max_v := 0.0
 var p_bank_dist := 0.0
+var p_full_thr_t := -1.0                    # race_t первого выхода тяговых моторов на полную тягу (для достижения speed); -1 = ещё не вышли
+var p_full_thr_ok := true                   # полная тяга взята в первые 10 с заезда и с тех пор не отпускалась до финиша
+const ACH_FULL_MAIN_ACC := 1500.0           # полная тяга тяговых моторов сейчас: main_acc (1500 м/с²) × полный газ (thr.max = 1.0)
 var p_parts0 := -1
 var p_boom := false
 var p_cam_ck := true
@@ -113,6 +116,7 @@ func intro_map_t() -> float:                                                  # 
 func music_ok() -> bool: return not (evo_mode or test_mode or shot_mode or soak or not (ui_shot == "" or ui_shot == "intro"))
 func begin_intro() -> void:
 	p_min_level = _lvl(); p_level_prev = _lvl(); p_level_changed = false
+	p_full_thr_t = -1.0; p_full_thr_ok = true
 	if music == null or not music_ok(): start_t = 4.0; return
 	assist = true; start_t = INTRO_T; intro_on = true; cam_snap = true; music.play_intro(); intro_skipped = false; intro_seen = false
 	if world_env != null: world_env.fog_density = C.FOG_BASE                     # профиль сцены做起雾 вчетверо плотнее рабочего: катсцена должна идти с базовой прозрачностью
@@ -834,6 +838,7 @@ func _color_cps() -> void:
 
 func _reset() -> void:
 	p_min_level = _lvl(); p_level_prev = _lvl(); p_level_changed = false
+	p_full_thr_t = -1.0; p_full_thr_ok = true
 	for d in debris: if is_instance_valid(d): d.queue_free()
 	debris.clear()
 	if frame > 0:

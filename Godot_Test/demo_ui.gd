@@ -121,7 +121,7 @@ const ACH := [
 	{"id": "jeweler", "title": "Ювелир", "cond": "Дойти до финиша, ни разу не поднявшись выше 2000 метров."},
 	{"id": "brave", "title": "Выпил для храбрости", "cond": "Пройти более 60% трассы с креном больше 60 градусов."},
 	{"id": "eyes", "title": "Глазами пилота", "cond": "Дойти до финиша, ни разу не покинув вид из кабины."},
-	{"id": "speed", "title": "Скоростной демон", "cond": "Разогнаться до 3000 м/с."},
+	{"id": "speed", "title": "Скоростной демон", "cond": "Пройти всю трассу на полной тяге: выйти на полную мощность тяговых моторов за первые 10 секунд заезда и не отпускать газ до финиша."},
 	{"id": "unstick3", "title": "Опять застрял", "cond": "Использовать все три возврата на трассу за один заезд."},
 	{"id": "intact", "title": "Целёхонек", "cond": "Дойти до финиша, не потеряв ни одной детали."},
 	{"id": "km1000", "title": "Налётчик", "cond": "Налетать суммарно 20000 км."},
@@ -961,6 +961,7 @@ func _eval_finish() -> void:                                                # р
 	if _sarr("levels_done").size() >= 5: earned.append("academy")
 	if main.p_max_y <= 2000.0: earned.append("jeweler")
 	if main.p_bank_dist > 0.6 * main.race_len: earned.append("brave")
+	if main.p_full_thr_ok and main.p_full_thr_t >= 0.0: earned.append("speed")
 	if main.p_cam_ck and main.CAM_MODES[main.cam_mode] == "cockpit": earned.append("eyes")
 	if main.p_parts0 >= 0 and main.parts.size() >= main.p_parts0: earned.append("intact")
 	if float(stt["km"]) >= 20000.0: earned.append("km1000")

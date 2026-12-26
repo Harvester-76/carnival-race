@@ -524,11 +524,20 @@ func _track_stats(dt: float) -> void:                                       # у
 		if absf(rad_to_deg(atan2(bs.x.y, bs.y.y))) > 60.0: m.p_bank_dist += absf(d)
 	m.p_max_y = maxf(m.p_max_y, m.ship.global_position.y)
 	var sp = m.ship.linear_velocity.length(); m.p_max_v = maxf(m.p_max_v, sp); m.race_dist += sp * dt
+	# достижение speed: полную тягу тяговых моторов взять в первые 10 с заезда и не отпускать до финиша
+	if m.p_full_thr_ok:
+		var full_acc: float = m.P("main_acc") * m.thr * m._remaining("main")
+		if m.p_full_thr_t < 0.0:
+			if full_acc >= m.ACH_FULL_MAIN_ACC - 0.5:
+				if m.race_t <= 10.0: m.p_full_thr_t = m.race_t
+				else: m.p_full_thr_ok = false
+			elif m.race_t > 10.0: m.p_full_thr_ok = false
+		elif full_acc < m.ACH_FULL_MAIN_ACC - 0.5:
+			m.p_full_thr_ok = false
 	if m.CAM_MODES[m.cam_mode] != "cockpit": m.p_cam_ck = false
 	for b in m.ship.get_colliding_bodies():
 		if b != null and String(b.name).begins_with("Bot"): m.ui.grant("aggressor")
 	if m.p_back >= 20000.0: m.ui.grant("lost3")
-	if m.p_max_v >= 3000.0: m.ui.grant("speed")
 	if m.unstick_n >= C.UNSTICK_MAX: m.ui.grant("unstick3")
 	if m.parts.is_empty() and not m.p_boom: m.ui.grant("crash_total"); m.ui.ship_wrecked(m.ship_id)
 
